@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "retention": {
+    "days": 30,
+    "info_days": 7,
+    "alerts_days": 365
+  },
+  "network": {
+    "enabled": true,
+    "subnets": [],
+    "auto_discover": true,
+    "active_probe": true,
+    "probe_rate_per_second": 20,
+    "resolve_hostnames": true,
+    "scan_interval_seconds": 300
+  },
+  "sysmon": {
+    "allowed_sha256": [],
+    "require_microsoft_signature": true,
+    "check_revocation": false
+  },
+  "vulnerabilities": {
+    "online_lookups": true,
+    "refresh_hours": 24
+  },
+  "storage": {
+    "batch_size": 100,
+    "batch_timeout_seconds": 2.0,
+    "queue_size": 10000,
+    "max_db_mb": 2048,
+    "retention_interval_minutes": 360
+  },
+  "service": {
+    "shutdown_timeout_seconds": 20,
+    "log_level": "INFO",
+    "watchdog_stall_seconds": 120
+  },
+  "collectors": {
+    "sysmon": true,
+    "security": true,
+    "system": true,
+    "defender": true,
+    "powershell": true,
+    "arp": true,
+    "persistence": true,
+    "tamper": true,
+    "persistence_interval_seconds": 300,
+    "tamper_interval_seconds": 30
+  },
+  "detection": {
+    "enabled": true,
+    "disabled_rule_ids": [],
+    "alert_dedup_window_seconds": 300,
+    "max_correlation_keys": 10000
+  },
+  "ipc": {
+    "max_instances": 4,
+    "max_request_bytes": 65536,
+    "max_response_bytes": 1048576,
+    "read_timeout_seconds": 10,
+    "idle_timeout_seconds": 60
+  }
+}

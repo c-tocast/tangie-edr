@@ -1,0 +1,115 @@
+TG-PER-001:
+  - {name: valor Run, expect: true, event_id: 13, fields: {TargetObject: 'HKU\S-1-5-21\Software\Microsoft\Windows\CurrentVersion\Run\Updater', EventType: 'SetValue'}}
+  - {name: clave RunOnce creada en mayusculas, expect: true, event_id: 12, fields: {TargetObject: 'HKLM\SOFTWARE\MICROSOFT\WINDOWS\CURRENTVERSION\RUNONCE', EventType: 'CreateKey'}}
+  - {name: RunOnceEx, expect: true, event_id: 13, fields: {TargetObject: 'HKLM\Software\Microsoft\Windows\CurrentVersion\RunOnceEx\0001\Depend', EventType: 'SetValue'}}
+  - {name: Run de directivas de explorer, expect: true, event_id: 13, fields: {TargetObject: 'HKLM\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run\x', EventType: 'SetValue'}}
+  - {name: UserInitMprLogonScript, expect: true, event_id: 13, fields: {TargetObject: 'HKU\S-1\Environment\UserInitMprLogonScript', EventType: 'SetValue'}}
+  - {name: AutoRun del procesador de comandos, expect: true, event_id: 13, fields: {TargetObject: 'HKCU\Software\Microsoft\Command Processor\AutoRun', EventType: 'SetValue'}}
+  - {name: Windows Load, expect: true, event_id: 13, fields: {TargetObject: 'HKU\S-1\Software\Microsoft\Windows NT\CurrentVersion\Windows\Load', EventType: 'SetValue'}}
+  - {name: Windows Run, expect: true, event_id: 13, fields: {TargetObject: 'HKU\S-1\Software\Microsoft\Windows NT\CurrentVersion\Windows\Run', EventType: 'SetValue'}}
+  - {name: Shell Folders Startup, expect: true, event_id: 13, fields: {TargetObject: 'HKU\S-1\Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders\Startup', EventType: 'SetValue'}}
+  - {name: User Shell Folders Common Startup, expect: true, event_id: 13, fields: {TargetObject: 'HKLM\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders\Common Startup', EventType: 'SetValue'}}
+  - {name: renombrado a una clave Run, expect: true, event_id: 14, fields: {TargetObject: 'HKU\S-1\Software\Vendor\Tmp', NewName: 'HKU\S-1\Software\Microsoft\Windows\CurrentVersion\Run', EventType: 'RenameKey'}}
+  - {name: borrado del valor, expect: false, event_id: 13, fields: {TargetObject: 'HKU\S-1\Software\Microsoft\Windows\CurrentVersion\Run\Updater', EventType: 'DeleteValue'}}
+  - {name: clave parecida, expect: false, event_id: 13, fields: {TargetObject: 'HKU\S-1\Software\Microsoft\Windows\CurrentVersion\RunSomething\x', EventType: 'SetValue'}}
+  - {name: otra clave, expect: false, event_id: 13, fields: {TargetObject: 'HKU\S-1\Software\Vendor\Settings', EventType: 'SetValue'}}
+  - {name: renombrado a otra clave, expect: false, event_id: 14, fields: {TargetObject: 'HKU\S-1\Software\Vendor\Tmp', NewName: 'HKU\S-1\Software\Vendor\Final', EventType: 'RenameKey'}}
+TG-PER-002:
+  - {name: IFEO Debugger, expect: true, event_id: 13, fields: {TargetObject: 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\sethc.exe\Debugger', EventType: 'SetValue'}}
+  - {name: Winlogon Userinit, expect: true, event_id: 13, fields: {TargetObject: 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\Userinit', EventType: 'SetValue'}}
+  - {name: SilentProcessExit, expect: true, event_id: 13, fields: {TargetObject: 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SilentProcessExit\notepad.exe\MonitorProcess', EventType: 'SetValue'}}
+  - {name: IFEO borrado, expect: false, event_id: 13, fields: {TargetObject: 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\sethc.exe\Debugger', EventType: 'DeleteValue'}}
+  - {name: Winlogon otro valor, expect: false, event_id: 13, fields: {TargetObject: 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\Notify', EventType: 'SetValue'}}
+TG-PER-003:
+  - {name: consumidor creado, expect: true, event_id: 20, fields: {Operation: 'Created', Name: 'evil'}}
+  - {name: filtro eliminado, expect: false, event_id: 19, fields: {Operation: 'Deleted', Name: 'evil'}}
+  - {name: sin Operation, expect: false, event_id: 21, fields: {Name: 'evil'}}
+TG-PER-004:
+  - {name: servicio en Temp, expect: true, fields: {ServiceName: 'x', ImagePath: 'C:\Users\x\AppData\Local\Temp\svc.exe'}}
+  - {name: servicio cmd, expect: true, fields: {ServiceName: 'x', ImagePath: '%SystemRoot%\system32\CMD.EXE /c start x'}}
+  - {name: prefijo extendido, expect: true, fields: {ServiceName: 'x', ImagePath: '\\?\C:\Temp\a.exe'}}
+  - {name: ProgramData, expect: true, fields: {ServiceName: 'x', ImagePath: 'C:\ProgramData\evil\svc.exe'}}
+  - {name: nombre corto 8.3, expect: true, fields: {ServiceName: 'x', ImagePath: 'C:\Users\x\APPDAT~1\svc.exe'}}
+  - {name: barras normales, expect: true, fields: {ServiceName: 'x', ImagePath: 'C:/Users/Public/svc.exe'}}
+  - {name: recurso de red UNC entre comillas, expect: true, fields: {ServiceName: 'x', ImagePath: '"\\srv\share\svc.exe" -k'}}
+  - {name: variable TEMP sin expandir, expect: true, fields: {ServiceName: 'x', ImagePath: '%TEMP%\svc.exe'}}
+  - {name: variable APPDATA sin expandir, expect: true, fields: {ServiceName: 'x', ImagePath: '%appdata%\x\svc.exe'}}
+  - {name: variable USERPROFILE sin expandir, expect: true, fields: {ServiceName: 'x', ImagePath: '%UserProfile%\svc.exe'}}
+  - {name: servicio normal, expect: false, fields: {ServiceName: 'x', ImagePath: '"C:\Program Files\App\svc.exe"'}}
+  - {name: svchost, expect: false, fields: {ServiceName: 'x', ImagePath: 'C:\Windows\System32\svchost.exe -k netsvcs'}}
+  - {name: variable de sistema, expect: false, fields: {ServiceName: 'x', ImagePath: '%SystemRoot%\system32\svc.exe'}}
+TG-PER-005:
+  - {name: elemento nuevo, expect: true, event_id: 1, fields: {Kind: 'run_key', Key: 'HKCU\Run\x'}}
+  - {name: elemento modificado, expect: true, event_id: 3, fields: {Kind: 'run_key', Key: 'HKCU\Run\x', PreviousData: 'a.exe', Data: 'b.exe'}}
+  - {name: sin Kind, expect: false, event_id: 1, fields: {Key: 'HKCU\Run\x'}}
+TG-PER-006:
+  - {name: vbs en Startup, expect: true, fields: {TargetFilename: 'C:\Users\x\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\a.vbs'}}
+  - {name: mayusculas y prefijo, expect: true, fields: {TargetFilename: '\\?\C:\PROGRAMDATA\MICROSOFT\WINDOWS\START MENU\PROGRAMS\STARTUP\A.EXE'}}
+  - {name: acceso directo va a TG-PER-009, expect: false, fields: {TargetFilename: 'C:\Users\x\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\a.lnk'}}
+  - {name: otra carpeta, expect: false, fields: {TargetFilename: 'C:\Users\x\Documents\a.vbs'}}
+TG-PER-007:
+  - {name: tarea creada, expect: true, fields: {TaskName: '\Updater', TaskContent: '<Task/>'}}
+  - {name: sin nombre de tarea, expect: false, fields: {TaskContent: '<Task/>'}}
+TG-PER-008:
+  - {name: servicio instalado, expect: true, fields: {ServiceName: 'x', ServiceFileName: 'C:\a.exe'}}
+  - {name: sin nombre de servicio, expect: false, fields: {ServiceFileName: 'C:\a.exe'}}
+TG-PER-009:
+  - {name: lnk en Startup, expect: true, fields: {TargetFilename: 'C:\Users\x\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\a.lnk'}}
+  - {name: LNK en mayusculas, expect: true, fields: {TargetFilename: 'C:\PROGRAMDATA\MICROSOFT\WINDOWS\START MENU\PROGRAMS\STARTUP\A.LNK'}}
+  - {name: lnk en otra carpeta, expect: false, fields: {TargetFilename: 'C:\Users\x\Desktop\a.lnk'}}
+  - {name: exe en Startup va a TG-PER-006, expect: false, fields: {TargetFilename: 'C:\Users\x\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\a.exe'}}
+TG-PER-010:
+  - {name: reg add IFEO Debugger, expect: true, fields: {Image: 'C:\Windows\System32\reg.exe', CommandLine: 'reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\sethc.exe" /v Debugger /d C:\Windows\System32\cmd.exe'}}
+  - {name: reg add IFEO con comillas partidas, expect: true, fields: {Image: 'C:\Windows\System32\REG.EXE', CommandLine: 'reg  add HKLM\...\Image File Execution Options\utilman.exe /v "Debug"ger /d x'}}
+  - {name: PowerShell New-ItemProperty IFEO, expect: true, fields: {Image: 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe', CommandLine: 'powershell New-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\osk.exe" -Name Debugger -Value c:\x.exe'}}
+  - {name: reg add SilentProcessExit, expect: true, fields: {Image: 'C:\Windows\System32\reg.exe', CommandLine: 'reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SilentProcessExit\notepad.exe" /v MonitorProcess /d x.exe'}}
+  - {name: reg add Winlogon Shell, expect: true, fields: {Image: 'C:\Windows\System32\reg.exe', CommandLine: 'reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon" /v Shell /d explorer.exe,evil.exe'}}
+  - {name: Set-ItemProperty Winlogon Userinit, expect: true, fields: {Image: 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe', CommandLine: 'powershell Set-ItemProperty "HKLM:\Software\Microsoft\Windows NT\CurrentVersion\Winlogon" Userinit "x.exe"'}}
+  - {name: reg renombrado, expect: true, fields: {Image: 'C:\Temp\r.exe', OriginalFileName: 'reg.exe', CommandLine: 'r.exe add "HKLM\...\Image File Execution Options\a.exe" /v GlobalFlag /d 512'}}
+  - {name: reg query IFEO, expect: false, fields: {Image: 'C:\Windows\System32\reg.exe', CommandLine: 'reg query "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options"'}}
+  - {name: Get-ItemProperty Winlogon, expect: false, fields: {Image: 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe', CommandLine: 'powershell Get-ItemProperty "HKLM:\Software\Microsoft\Windows NT\CurrentVersion\Winlogon"'}}
+  - {name: reg add de otra clave, expect: false, fields: {Image: 'C:\Windows\System32\reg.exe', CommandLine: 'reg add HKCU\Software\Vendor /v Debugger /d 1'}}
+  - {name: editor abre archivo con ese nombre, expect: false, fields: {Image: 'C:\Windows\notepad.exe', OriginalFileName: 'NOTEPAD.EXE', CommandLine: 'notepad reg add Image File Execution Options Debugger.txt'}}
+TG-PER-011:
+  - {name: tarea sin SD, expect: true, event_id: 1, fields: {Kind: 'scheduled_task', Key: '\Evil', Data: 'OCULTA: sin descriptor de seguridad (SD); Id={1}'}}
+  - {name: tarea no listada, expect: true, event_id: 3, fields: {Kind: 'scheduled_task', Key: '\Microsoft\Windows\Evil', Data: 'oculta: no listada por el Programador de tareas'}}
+  - {name: tarea normal, expect: false, event_id: 1, fields: {Kind: 'scheduled_task', Key: '\Tarea', Data: 'enabled=1; actions=[exec: a.exe]'}}
+  - {name: OCULTA en otro tipo, expect: false, event_id: 1, fields: {Kind: 'run_key', Key: 'HKLM\Run\x', Data: 'OCULTA: x'}}
+  - {name: OCULTA no al inicio, expect: false, event_id: 1, fields: {Kind: 'scheduled_task', Key: '\T', Data: 'enabled=1; OCULTA: x'}}
+TG-PER-012:
+  - {name: valor Run modificado, expect: true, event_id: 3, fields: {Kind: 'run_key', Key: 'HKU\S-1-5-21-1\Software\Microsoft\Windows\CurrentVersion\Run\x', PreviousData: 'a.exe', Data: 'b.exe'}}
+  - {name: Winlogon Userinit modificado, expect: true, event_id: 3, fields: {Kind: 'run_key', Key: 'HKLM\Software\Microsoft\Windows NT\CurrentVersion\Winlogon\Userinit', Data: 'evil.exe'}}
+  - {name: RunOnce es Media, expect: false, event_id: 3, fields: {Kind: 'run_key', Key: 'HKLM\Software\Microsoft\Windows\CurrentVersion\RunOnce\x', Data: 'b.exe'}}
+  - {name: RunOnceEx es Media, expect: false, event_id: 3, fields: {Kind: 'run_key', Key: 'HKLM\Software\Microsoft\Windows\CurrentVersion\RunOnceEx\0001\x', Data: 'b.dll'}}
+  - {name: ImagePath de servicio a una ruta de usuario, expect: true, event_id: 3, fields: {Kind: 'service', Key: 'Spooler', ChangedParts: 'ImagePath', ImagePath: 'C:\Users\Public\evil.exe', Data: 'ImagePath=C:\Users\Public\evil.exe'}}
+  - {name: ServiceDll fuera de System32, expect: true, event_id: 3, fields: {Kind: 'service', Key: 'Dnscache', ChangedParts: 'ServiceDll', ImagePath: 'C:\Windows\system32\svchost.exe', ServiceDll: 'C:\ProgramData\x.dll'}}
+  - {name: cuenta cambiada con binario de usuario, expect: true, event_id: 3, fields: {Kind: 'service', Key: 'Svc', ChangedParts: 'Account', ImagePath: 'C:\Program Files\App\svc.exe'}}
+  - {name: sin datos previos tras reiniciar, expect: true, event_id: 3, fields: {Kind: 'service', Key: 'Svc', ChangedParts: 'desconocido (sin datos previos)', ImagePath: 'C:\Temp\x.exe'}}
+  - {name: actualizacion de la plataforma de Defender, expect: false, event_id: 3, fields: {Kind: 'service', Key: 'WinDefend', ChangedParts: 'ImagePath', ImagePath: 'C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.24090.11-0\MsMpEng.exe'}}
+  - {name: servicio de System32 con ServiceDll de System32, expect: false, event_id: 3, fields: {Kind: 'service', Key: 'Dnscache', ChangedParts: 'ServiceDll', ImagePath: 'C:\WINDOWS\system32\svchost.exe', ServiceDll: 'C:\Windows\System32\dnsrslvr.dll'}}
+  - {name: cmd de System32 con carga en argumentos, expect: true, event_id: 3, fields: {Kind: 'service', Key: 'Svc', ChangedParts: 'ImagePath', ImagePath: 'C:\Windows\System32\cmd.exe', ServiceArgs: '/c C:\Users\Public\p.exe', Launcher: 'true', Data: 'ImagePath=C:\Windows\System32\cmd.exe /c C:\Users\Public\p.exe'}}
+  - {name: rundll32 de System32 con argumentos, expect: true, event_id: 3, fields: {Kind: 'service', Key: 'Svc', ChangedParts: 'ImagePath', ImagePath: 'C:\Windows\System32\rundll32.exe', ServiceArgs: 'C:\x.dll,Run', Launcher: 'true'}}
+  - {name: ruta con puntos que sale de System32, expect: true, event_id: 3, fields: {Kind: 'service', Key: 'Svc', ChangedParts: 'ImagePath', ImagePath: '(no canónica) C:\Windows\System32\..\..\Users\x\evil.exe', Launcher: 'false'}}
+  - {name: ruta con puntos ya canonicalizada fuera de System32, expect: true, event_id: 3, fields: {Kind: 'service', Key: 'Svc', ChangedParts: 'ImagePath', ImagePath: 'C:\Users\x\evil.exe', Launcher: 'false'}}
+  - {name: cmd sin extension ni comillas, expect: true, event_id: 3, fields: {Kind: 'service', Key: 'Svc', ChangedParts: 'ImagePath', ImagePath: 'C:\Windows\System32\cmd', ServiceArgs: '', Launcher: 'true', Data: 'ImagePath=C:\Windows\System32\cmd /c payload'}}
+  - {name: binario sin extension reconocida, expect: true, event_id: 3, fields: {Kind: 'service', Key: 'Svc', ChangedParts: 'ImagePath', ImagePath: 'C:\Windows\System32\tool.bat', Launcher: 'true'}}
+  - {name: svchost -k de System32 no es Alta, expect: false, event_id: 3, fields: {Kind: 'service', Key: 'Svc', ChangedParts: 'ImagePath', ImagePath: 'C:\Windows\System32\svchost.exe', ServiceArgs: '-k netsvcs -p', Launcher: 'false', ServiceDll: 'C:\Windows\System32\x.dll'}}
+  - {name: solo el tipo de inicio es Media, expect: false, event_id: 3, fields: {Kind: 'service', Key: 'Svc', ChangedParts: 'Start', ImagePath: 'C:\Temp\x.exe'}}
+  - {name: tarea modificada, expect: false, event_id: 3, fields: {Kind: 'scheduled_task', Key: '\T', PreviousData: 'a', Data: 'b'}}
+  - {name: sin Kind, expect: false, event_id: 3, fields: {Key: 'x'}}
+TG-PER-013:
+  - {name: clave denegada a SYSTEM, expect: true, event_id: 1, fields: {Kind: 'run_key', Key: 'HKU\S-1-5-21-1\Software\Microsoft\Windows\CurrentVersion\Run\(DENEGADO)', Data: 'ILEGIBLE: acceso denegado a SYSTEM'}}
+  - {name: archivo bloqueado, expect: true, event_id: 3, fields: {Kind: 'startup_folder', Key: 'C:\Users\x\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\a.exe', Data: 'BLOQUEADO: no se pudo leer (oplock o bloqueo); size=10'}}
+  - {name: carpeta truncada, expect: true, event_id: 1, fields: {Kind: 'startup_folder', Key: 'C:\x\(TRUNCADO)', Data: 'TRUNCADO: más de 256 entradas'}}
+  - {name: lnk mal formado, expect: true, event_id: 1, fields: {Kind: 'startup_folder', Key: 'C:\x\a.lnk', Data: 'LNK no válido; size=76'}}
+  - {name: lnk ambiguo, expect: true, event_id: 1, fields: {Kind: 'startup_folder', Key: 'C:\x\a.lnk', Data: 'LNK ambiguo: el destino local y el de la variable de entorno no coinciden; local=C:\a.exe; entorno=%TEMP%\b.exe'}}
+  - {name: carpeta redirigida fuera del perfil, expect: true, event_id: 1, fields: {Kind: 'startup_folder', Key: 'C:\Users\x\(Inicio efectivo)', Data: 'ILEGIBLE: carpeta de inicio redirigida fuera del perfil (no admitida): C:\Windows\System32\config'}}
+  - {name: WMI ilegible va a TG-PER-014, expect: false, event_id: 1, fields: {Kind: 'wmi_subscription', Key: 'root\x:(DENEGADO)', Data: 'ILEGIBLE: espacio de nombres WMI denegado a SYSTEM'}}
+  - {name: tarea huerfana no alerta, expect: false, event_id: 1, fields: {Kind: 'scheduled_task', Key: '\T', Data: 'HUERFANA: clave del Tree sin entrada en TaskCache\Tasks'}}
+  - {name: elemento normal, expect: false, event_id: 1, fields: {Kind: 'run_key', Key: 'HKLM\Run\x', Data: 'C:\a.exe'}}
+  - {name: ILEGIBLE no al inicio, expect: false, event_id: 1, fields: {Kind: 'run_key', Key: 'HKLM\Run\x', Data: 'C:\ILEGIBLE: x'}}
+TG-PER-014:
+  - {name: espacio WMI denegado, expect: true, event_id: 1, fields: {Kind: 'wmi_subscription', Key: 'root\SECURITY:(DENEGADO)', Data: 'ILEGIBLE: espacio de nombres WMI denegado a SYSTEM'}}
+  - {name: demasiados espacios WMI, expect: true, event_id: 3, fields: {Kind: 'wmi_subscription', Key: 'root:(espacios de nombres)\(TRUNCADO)', Data: 'TRUNCADO: más de 64 entradas'}}
+  - {name: suscripcion WMI normal, expect: false, event_id: 1, fields: {Kind: 'wmi_subscription', Key: 'root\subscription:__EventFilter:F', Data: 'Query=SELECT 1'}}
+  - {name: ILEGIBLE de otro tipo va a TG-PER-013, expect: false, event_id: 1, fields: {Kind: 'run_key', Key: 'HKLM\Run\(DENEGADO)', Data: 'ILEGIBLE: acceso denegado a SYSTEM'}}

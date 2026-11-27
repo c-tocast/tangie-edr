@@ -1,0 +1,241 @@
+rules:
+  - id: TG-PRC-010
+    title: Intento de desactivar o debilitar Microsoft Defender
+    description: >-
+      Se ejecutó un comando que desactiva funciones de Defender
+      (Set-MpPreference -Disable*, también con ":$true" o con alias como
+      -drtm), añade exclusiones (Add-MpPreference o Set-MpPreference
+      -Exclusion*), detiene o desactiva sus servicios (WinDefend, Sense...) o
+      cambia sus claves de registro con reg.exe.
+    category: manipulacion
+    severity: alta
+    mitre: {tactic: TA0112, technique: T1685}
+    recommendation: >-
+      Comprueba el estado de Defender y sus exclusiones (Get-MpPreference).
+      Si no fuiste tú, trata el equipo como comprometido: revisa el proceso
+      padre y la persistencia.
+    source: sysmon
+    providers: [Microsoft-Windows-Sysmon]
+    event_ids: [1]
+    selections:
+      mp_disable:
+        CommandLine|contains: 'set-mppreference'
+        CommandLine|re: ['[-/](disable[a-z]+|drtm|dbm|dioavp|dscrptsc|dbaf)(\s+|:)\$?(true|1)\b']
+      mp_exclusion:
+        CommandLine|re: ['(add|set)-mppreference']
+        CommandLine|windash|contains: '-exclusion'
+      service_ctl:
+        Image|endswith: ['\sc.exe', '\net.exe', '\net1.exe']
+        CommandLine|re: ['\b(stop|config|delete)\s+"?(windefend|wdnissvc|sense|wdfilter|wdboot)']
+      reg_disable:
+        Image|endswith: '\reg.exe'
+        CommandLine|contains: ['disableantispyware', 'disablerealtimemonitoring', 'tamperprotection']
+    condition: 1 of them
+    evidence_fields: [Image, CommandLine, ParentImage, User]
+
+  - id: TG-TMP-001
+    title: Registro de auditoría de Seguridad borrado
+    description: >-
+      Se borró el registro de eventos de Seguridad (evento 1102, proveedor
+      Microsoft-Windows-Eventlog). Los atacantes lo hacen para ocultar su actividad.
+    category: manipulacion
+    severity: critica
+    mitre: {tactic: TA0112, technique: T1685.005}
+    recommendation: >-
+      Identifica quién lo borró (SubjectUserName). Si no fuiste tú, asume
+      compromiso: conserva las demás fuentes de registro y revisa lo ocurrido
+      justo antes.
+    source: security
+    providers: [Microsoft-Windows-Eventlog]
+    event_ids: [1102]
+    selections:
+      cleared:
+        SubjectUserName|exists: true
+    condition: cleared
+    is_tamper: true
+    evidence_fields: [SubjectUserName, SubjectDomainName]
+
+  - id: TG-TMP-002
+    title: Sysmon detenido o con configuración modificada
+    description: >-
+      Sysmon cambió de estado a detenido (evento 4) o su configuración cambió
+      (evento 16). Quien desactiva Sysmon deja al equipo sin telemetría.
+    category: manipulacion
+    severity: critica
+    mitre: {tactic: TA0112, technique: T1685}
+    recommendation: >-
+      Comprueba que el servicio Sysmon está en ejecución y que la
+      configuración es la tuya (hash en ConfigurationFileHash). Si no
+      fuiste tú, restáurala y revisa la actividad previa.
+    source: sysmon
+    providers: [Microsoft-Windows-Sysmon]
+    event_ids: [4, 16]
+    selections:
+      stopped:
+        State: 'Stopped'
+      config:
+        Configuration|exists: true
+    condition: stopped or config
+    is_tamper: true
+    evidence_fields: [State, Configuration, ConfigurationFileHash]
+
+  - id: TG-TMP-003
+    title: Política de auditoría modificada
+    description: >-
+      Cambió la política de auditoría del sistema (evento 4719), por ejemplo
+      para dejar de registrar inicios de sesión o creación de procesos.
+    category: manipulacion
+    severity: alta
+    mitre: {tactic: TA0112, technique: T1685.001}
+    recommendation: >-
+      Revisa AuditPolicyChanges y quién lo hizo. Restaura la política con
+      auditpol si no fue un cambio tuyo.
+    source: security
+    providers: [Microsoft-Windows-Security-Auditing]
+    event_ids: [4719]
+    selections:
+      changed:
+        AuditPolicyChanges|exists: true
+    condition: changed
+    evidence_fields: [AuditPolicyChanges, CategoryId, SubcategoryGuid, SubjectUserName]
+
+  - id: TG-TMP-004
+    title: Sysmon ausente, no fiable, detenido, alterado o canal desactivado
+    description: >-
+      El servicio de integridad de Tangie detectó que Sysmon falta, no está
+      firmado por una entidad de confianza, está detenido, su configuración
+      difiere de la esperada o un canal de eventos fue desactivado.
+    category: manipulacion
+    severity: critica
+    mitre: {tactic: TA0112, technique: T1685}
+    recommendation: >-
+      Reinstala o restaura Sysmon con la configuración de Tangie y vuelve a
+      habilitar el canal. Si no tocaste nada, investiga la actividad previa.
+    source: tamper
+    event_ids: [1, 2, 3, 4, 5]
+    selections: {}
+    condition: always
+    is_tamper: true
+    evidence_fields: [Detail, Channel, Expected, Actual, Path]
+
+  - id: TG-TMP-005
+    title: Presión de almacenamiento o eventos descartados
+    description: >-
+      Tangie descartó eventos por saturación del almacenamiento o de las colas.
+      Una avalancha de eventos puede ser un intento de cegar la detección.
+    category: manipulacion
+    severity: alta
+    mitre: {tactic: TA0112, technique: T1685}
+    recommendation: >-
+      Revisa el espacio en disco y qué origen genera más eventos. Si el
+      volumen es anómalo, identifica el proceso responsable.
+    source: tamper
+    event_ids: [9, 10]
+    selections: {}
+    condition: always
+    is_tamper: true
+    evidence_fields: [Detail, Count, Channel, Seconds]
+
+  - id: TG-TMP-006
+    title: Hueco en el registro de eventos o interrupción del servicio
+    description: >-
+      Se perdió el marcador de lectura o se reutilizaron identificadores de
+      registro (posible borrado del registro), o el servicio de Tangie estuvo
+      detenido un tiempo. Hay un periodo sin telemetría.
+    category: manipulacion
+    severity: alta
+    mitre: {tactic: TA0112, technique: T1685}
+    recommendation: >-
+      Averigua qué ocurrió en el intervalo indicado (apagado, actualización,
+      borrado de registros). Si no hay una causa legítima, revisa el equipo.
+    source: tamper
+    event_ids: [6, 7]
+    selections: {}
+    condition: always
+    is_tamper: true
+    evidence_fields: [Detail, Channel, Seconds, Expected, Actual]
+
+  - id: TG-TMP-007
+    title: Archivo de Tangie modificado
+    description: >-
+      Cambió un archivo protegido de Tangie (reglas, configuración o binarios).
+      Solo debería ocurrir durante una actualización.
+    category: manipulacion
+    severity: critica
+    mitre: {tactic: TA0112, technique: T1685}
+    recommendation: >-
+      Comprueba si actualizaste Tangie. Si no, restaura los archivos desde una
+      copia fiable y revisa quién tiene acceso al equipo.
+    source: tamper
+    event_ids: [8]
+    selections: {}
+    condition: always
+    is_tamper: true
+    evidence_fields: [Detail, Path, Expected, Actual]
+
+  - id: TG-TMP-008
+    title: Registro de eventos del sistema borrado
+    description: >-
+      Se borró un registro de eventos (evento 104 del sistema, proveedor
+      Microsoft-Windows-Eventlog).
+    category: manipulacion
+    severity: critica
+    mitre: {tactic: TA0112, technique: T1685.005}
+    recommendation: >-
+      Identifica el registro borrado (Channel) y quién lo hizo
+      (SubjectUserName). Si no fuiste tú, asume compromiso.
+    source: system
+    providers: [Microsoft-Windows-Eventlog]
+    event_ids: [104]
+    selections:
+      cleared:
+        Channel|exists: true
+    condition: cleared
+    is_tamper: true
+    evidence_fields: [Channel, SubjectUserName, SubjectDomainName, BackupPath, WriterUnverified]
+
+  - id: TG-TMP-012
+    title: Evento falsificado en un registro de Windows
+    description: >-
+      El colector de eventos recibió, en un canal de Windows, un evento cuyo
+      proveedor no es el esperado o que no lo escribió el proceso del sistema
+      que debería (por ejemplo, un evento 7045 o 104 escrito por un programa
+      de usuario). Los canales System y PowerShell/Operational admiten
+      escritura de cuentas sin privilegios, así que un atacante puede fabricar
+      eventos para provocar falsas alertas o enmascarar actividad real. El
+      evento falsificado no se trata como real.
+    category: manipulacion
+    severity: alta
+    mitre: {tactic: TA0112, technique: T1685}
+    recommendation: >-
+      Revisa el canal y el evento indicados (Detail, Expected y Actual). Si no
+      lo generó un programa que reconoces, busca qué proceso lo escribió y
+      trata el equipo como potencialmente comprometido.
+    source: tamper
+    event_ids: [11]
+    selections: {}
+    condition: always
+    is_tamper: true
+    evidence_fields: [Detail, Channel, Expected, Actual, Count]
+
+  - id: TG-TMP-013
+    title: Permisos de un registro de Windows alterados
+    description: >-
+      Un registro de eventos que solo debería escribir un administrador
+      (Security o Sysmon) admite escritura de otras cuentas, o su descriptor de
+      seguridad no se pudo leer. Con ese permiso, un programa sin privilegios
+      puede inyectar eventos falsos en la telemetría en la que se apoya la
+      detección.
+    category: manipulacion
+    severity: alta
+    mitre: {tactic: TA0112, technique: T1685}
+    recommendation: >-
+      Revisa el descriptor de seguridad del canal (wevtutil gl) y quién figura
+      con permiso de escritura (Actual). Restáuralo a los valores
+      predeterminados y averigua quién lo cambió.
+    source: tamper
+    event_ids: [12]
+    selections: {}
+    condition: always
+    is_tamper: true
+    evidence_fields: [Detail, Channel, Actual]

@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tangie-edr"
+version = "0.2.0"
+requires-python = ">=3.12,<3.13"
+license = "MIT"
+authors = [{ name = "Cristhian D. Tocoche" }]
+
+[tool.setuptools.packages.find]
+include = ["tangie*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+markers = [
+    "elevated: requiere un PowerShell de administrador",
+]

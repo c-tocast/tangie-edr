@@ -1,0 +1,36 @@
+# Entornos y cachés
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Artefactos de compilación
+build/
+dist/
+*.exe
+*.msi
+
+# Datos de ejecución (nunca versionar inventario ni eventos)
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+qdrant_local_storage/
+logs/
+*.log
+
+# Código heredado pendiente de portar (H1)
+_legacy/
+
+# Secretos y certificados de firma
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+
+# Herramientas locales
+.vscode/
+.llm-extension.json

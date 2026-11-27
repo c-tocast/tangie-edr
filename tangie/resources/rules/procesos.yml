@@ -1,0 +1,343 @@
+# Reglas de creación de procesos (Sysmon 1). Los valores se comparan sobre la
+# "vista de comparación" (sin mayúsculas, guiones Unicode unificados, y en las
+# líneas de comandos sin comillas dobles, ^ ni espacios repetidos).
+# {systemdrive} se sustituye al cargar por la unidad de Windows (winpaths).
+rules:
+  - id: TG-PRC-001
+    title: Aplicación de Office lanzó un intérprete o script
+    description: >-
+      Un programa de Office (Word, Excel, PowerPoint, Outlook...) creó un
+      intérprete de comandos o un host de scripts. Es la forma típica de
+      ejecución tras abrir un documento malicioso con macros. También se
+      detecta si el binario hijo fue renombrado (OriginalFileName).
+    category: procesos
+    severity: alta
+    mitre: {tactic: TA0002, technique: T1204.002}
+    recommendation: >-
+      Identifica el documento que se abrió justo antes (línea de comandos del
+      proceso hijo y carpeta de descargas). Si no lo esperabas, aísla el equipo
+      de la red, no vuelvas a abrir el archivo y revisa la persistencia creada.
+    source: sysmon
+    providers: [Microsoft-Windows-Sysmon]
+    event_ids: [1]
+    selections:
+      office:
+        ParentImage|endswith:
+          - '\winword.exe'
+          - '\excel.exe'
+          - '\powerpnt.exe'
+          - '\outlook.exe'
+          - '\onenote.exe'
+          - '\msaccess.exe'
+          - '\mspub.exe'
+          - '\visio.exe'
+      child:
+        Image|endswith:
+          - '\cmd.exe'
+          - '\powershell.exe'
+          - '\pwsh.exe'
+          - '\wscript.exe'
+          - '\cscript.exe'
+          - '\mshta.exe'
+          - '\rundll32.exe'
+          - '\regsvr32.exe'
+          - '\certutil.exe'
+          - '\bitsadmin.exe'
+          - '\msbuild.exe'
+      child_orig:
+        OriginalFileName:
+          - 'Cmd.Exe'
+          - 'PowerShell.EXE'
+          - 'pwsh.dll'
+          - 'wscript.exe'
+          - 'cscript.exe'
+          - 'MSHTA.EXE'
+          - 'RUNDLL32.EXE'
+          - 'REGSVR32.EXE'
+          - 'CertUtil.exe'
+          - 'bitsadmin.exe'
+          - 'MSBuild.exe'
+    condition: office and (child or child_orig)
+    evidence_fields: [ParentImage, Image, CommandLine, User]
+
+  - id: TG-PRC-002
+    title: Intérprete o binario del sistema usado con archivos de una carpeta de usuario
+    description: >-
+      Un host de scripts o un binario legítimo del sistema (LOLBin) se ejecutó
+      con argumentos o desde un directorio de trabajo en carpetas donde el
+      usuario puede escribir (Temp, Downloads, AppData, ProgramData, Public) o en
+      un recurso de red (UNC). Los atacantes dejan allí cargas útiles y las
+      lanzan con herramientas firmadas por Microsoft. Se aceptan barras / o \ y
+      nombres cortos 8.3.
+    category: procesos
+    severity: media
+    mitre: {tactic: TA0005, technique: T1218}
+    recommendation: >-
+      Revisa el archivo indicado en la línea de comandos y su origen (descarga,
+      correo, USB). Si no lo reconoces, bórralo en cuarentena y analízalo con
+      Defender antes de volver a ejecutarlo.
+    source: sysmon
+    providers: [Microsoft-Windows-Sysmon]
+    event_ids: [1]
+    selections:
+      host:
+        Image|endswith:
+          - '\wscript.exe'
+          - '\cscript.exe'
+          - '\mshta.exe'
+          - '\powershell.exe'
+          - '\pwsh.exe'
+          - '\rundll32.exe'
+          - '\regsvr32.exe'
+          - '\certutil.exe'
+          - '\bitsadmin.exe'
+          - '\msbuild.exe'
+          - '\installutil.exe'
+          - '\regasm.exe'
+          - '\regsvcs.exe'
+          - '\cmstp.exe'
+      host_orig:
+        OriginalFileName:
+          - 'wscript.exe'
+          - 'cscript.exe'
+          - 'MSHTA.EXE'
+          - 'PowerShell.EXE'
+          - 'pwsh.dll'
+          - 'RUNDLL32.EXE'
+          - 'REGSVR32.EXE'
+          - 'CertUtil.exe'
+          - 'bitsadmin.exe'
+          - 'MSBuild.exe'
+          - 'InstallUtil.exe'
+          - 'RegAsm.exe'
+          - 'RegSvcs.exe'
+          - 'CMSTP.EXE'
+      userpath_cmd:
+        CommandLine|re:
+          - '[\\/](appdata|appdat~[0-9]|temp|downloads|downlo~[0-9]|programdata|users[\\/]public)([\\/]|$)'
+          - '(^|\s)\\\\[a-z0-9._$-]+\\'
+      userpath_cwd:
+        CurrentDirectory|re:
+          - '[\\/](appdata|appdat~[0-9]|temp|downloads|downlo~[0-9]|programdata|users[\\/]public)([\\/]|$)'
+          - '^\\\\[a-z0-9._$-]+\\'
+    condition: (host or host_orig) and (userpath_cmd or userpath_cwd)
+    evidence_fields: [Image, CommandLine, CurrentDirectory, ParentImage, User]
+
+  - id: TG-PRC-007
+    title: Binario con nombre de componente del sistema fuera de System32
+    description: >-
+      Se ejecutó un archivo con el nombre de un proceso crítico de Windows
+      (svchost.exe, lsass.exe, csrss.exe...) desde una ruta distinta de
+      Windows\System32 o SysWOW64 de la unidad del sistema (los subdirectorios
+      como spool\drivers\color no cuentan como legítimos). Es una técnica
+      habitual para camuflar malware.
+    category: procesos
+    severity: alta
+    mitre: {tactic: TA0005, technique: T1036.005}
+    recommendation: >-
+      Comprueba la ruta completa y la firma del archivo (Propiedades > Firmas
+      digitales). Si no es de Microsoft, detén el proceso, conserva una copia
+      para análisis y elimina la persistencia asociada.
+    source: sysmon
+    providers: [Microsoft-Windows-Sysmon]
+    event_ids: [1]
+    selections:
+      names:
+        Image|endswith:
+          - '\svchost.exe'
+          - '\lsass.exe'
+          - '\csrss.exe'
+          - '\services.exe'
+          - '\smss.exe'
+          - '\wininit.exe'
+          - '\winlogon.exe'
+          - '\spoolsv.exe'
+          - '\taskhostw.exe'
+          - '\dllhost.exe'
+          - '\conhost.exe'
+          - '\sihost.exe'
+          - '\explorer.exe'
+          - '\lsm.exe'
+      legit_dir:
+        Image|re:
+          - '^{systemdrive}\\windows\\(system32|syswow64)\\[^\\]+$'
+          - '^{systemdrive}\\windows\\explorer\.exe$'
+          - '^{systemdrive}\\windows\\winsxs\\[^\\]+\\[^\\]+$'
+    condition: names and not legit_dir
+    evidence_fields: [Image, CommandLine, ParentImage, User]
+
+  - id: TG-PRC-008
+    title: Proceso padre inusual lanzó un intérprete de comandos
+    description: >-
+      WMI (wmiprvse.exe), mshta o un host de scripts crearon cmd.exe, PowerShell
+      u otro intérprete o LOLBin (también si fue renombrado: OriginalFileName).
+      Se usa para ejecución remota por WMI y para encadenar cargas desde scripts.
+    category: procesos
+    severity: media
+    mitre: {tactic: TA0002, technique: T1059}
+    recommendation: >-
+      Revisa la línea de comandos del proceso hijo y quién inició la sesión.
+      Si no hay una herramienta de administración que lo explique, trátalo como
+      ejecución remota o por script sospechosa.
+    source: sysmon
+    providers: [Microsoft-Windows-Sysmon]
+    event_ids: [1]
+    selections:
+      parent:
+        ParentImage|endswith:
+          - '\wmiprvse.exe'
+          - '\mshta.exe'
+          - '\wscript.exe'
+          - '\cscript.exe'
+      child:
+        Image|endswith:
+          - '\powershell.exe'
+          - '\pwsh.exe'
+          - '\cmd.exe'
+          - '\mshta.exe'
+          - '\rundll32.exe'
+          - '\regsvr32.exe'
+          - '\wscript.exe'
+          - '\cscript.exe'
+          - '\msbuild.exe'
+      child_orig:
+        OriginalFileName:
+          - 'Cmd.Exe'
+          - 'PowerShell.EXE'
+          - 'pwsh.dll'
+          - 'MSHTA.EXE'
+          - 'RUNDLL32.EXE'
+          - 'REGSVR32.EXE'
+          - 'wscript.exe'
+          - 'cscript.exe'
+          - 'MSBuild.exe'
+    condition: parent and (child or child_orig)
+    evidence_fields: [ParentImage, Image, CommandLine, User]
+
+  - id: TG-PRC-009
+    title: Ráfaga de comandos de reconocimiento
+    description: >-
+      Se ejecutaron al menos 5 comandos de reconocimiento del sistema o de la
+      cuenta (whoami, net user/group, nltest, systeminfo, ipconfig /all, quser)
+      en 2 minutos por el mismo usuario. Suele ser el primer paso de un
+      intruso tras obtener acceso. Nota: net.exe lanza net1.exe, por lo que un
+      comando "net" cuenta dos veces.
+    category: procesos
+    severity: baja
+    mitre: {tactic: TA0007, technique: T1033}
+    recommendation: >-
+      Revisa qué proceso padre los lanzó y a qué hora. Si no fuiste tú ni un
+      script tuyo, revisa las sesiones iniciadas y cambia las contraseñas.
+    source: sysmon
+    providers: [Microsoft-Windows-Sysmon]
+    event_ids: [1]
+    selections:
+      simple:
+        Image|endswith:
+          - '\whoami.exe'
+          - '\nltest.exe'
+          - '\systeminfo.exe'
+          - '\quser.exe'
+      net:
+        Image|endswith: ['\net.exe', '\net1.exe']
+        CommandLine|contains: [' user', ' group', ' localgroup', ' view', ' accounts']
+      ipconfig:
+        Image|endswith: '\ipconfig.exe'
+        CommandLine|windash|contains: '/all'
+    condition: simple or net or ipconfig
+    correlation:
+      type: count
+      group_by: [User]
+      threshold: 5
+      window_seconds: 120
+    evidence_fields: [User, Image, CommandLine, ParentImage]
+
+  - id: TG-PRC-012
+    title: Proceso con caracteres no ASCII en el nombre del ejecutable
+    description: >-
+      El nombre del ejecutable contiene caracteres que no son ASCII ni letras
+      latinas con acento (U+00C0-U+024F): por ejemplo, una "o" cirílica en
+      "svchоst.exe", marcas combinantes, caracteres de ancho completo o de ancho
+      cero. Es un truco de homóglifos para parecerse a un componente legítimo.
+      Los nombres españoles con acentos o "ñ" no la activan; algunas aplicaciones
+      localizadas (chino, japonés, ruso) sí pueden hacerlo.
+    category: procesos
+    severity: media
+    mitre: {tactic: TA0005, technique: T1036}
+    recommendation: >-
+      Comprueba la ruta completa y la firma del archivo. Si no es una aplicación
+      que instalaste, detén el proceso y analiza el archivo.
+    source: sysmon
+    providers: [Microsoft-Windows-Sysmon]
+    event_ids: [1]
+    selections:
+      nonascii:
+        # cased: sin IGNORECASE, para que el signo Kelvin (U+212A, minúscula k) no cuente como ASCII
+        # Solo letras latinas acentuadas habituales (Latín-1 y Latín Extendido-A sin
+        # ı, ĸ ni ſ). El Latín Extendido-B queda fuera porque contiene confusables
+        # con l/i/j (ǀ U+01C0, Ɩ U+0196, ƚ U+019A, ȷ U+0237).
+        Image|cased|re: ['[^\x00-\x7fÀ-ÖØ-öø-İĲ-ķĹ-ž][^\\]*$']
+    condition: nonascii
+    evidence_fields: [Image, CommandLine, ParentImage, User]
+
+  - id: TG-PRC-013
+    title: Programa con el nombre de un binario de Windows disfrazado con acentos
+    description: >-
+      El nombre del ejecutable, una vez quitados los acentos y marcas
+      combinantes, es el de un componente de Windows (svchost.exe, lsass.exe,
+      explorer.exe...), pero el nombre real es distinto (por ejemplo,
+      "svchóst.exe"). Es un camuflaje por homóglifos con letras latinas
+      acentuadas, que TG-PRC-012 no señala por ser nombres válidos en español.
+    category: procesos
+    severity: alta
+    mitre: {tactic: TA0005, technique: T1036.005}
+    recommendation: >-
+      Comprueba la ruta completa y la firma del archivo. Un componente de
+      Windows nunca lleva acentos en su nombre: detén el proceso, conserva una
+      copia para análisis y revisa cómo llegó al equipo.
+    source: sysmon
+    providers: [Microsoft-Windows-Sysmon]
+    event_ids: [1]
+    selections:
+      folded:
+        Image|nodiacritics|endswith:
+          - '\svchost.exe'
+          - '\lsass.exe'
+          - '\csrss.exe'
+          - '\smss.exe'
+          - '\services.exe'
+          - '\wininit.exe'
+          - '\winlogon.exe'
+          - '\explorer.exe'
+          - '\taskhostw.exe'
+          - '\rundll32.exe'
+          - '\spoolsv.exe'
+          - '\dllhost.exe'
+          - '\conhost.exe'
+          - '\sihost.exe'
+          - '\runtimebroker.exe'
+          - '\searchindexer.exe'
+          - '\ctfmon.exe'
+          - '\dwm.exe'
+      plain:
+        Image|endswith:
+          - '\svchost.exe'
+          - '\lsass.exe'
+          - '\csrss.exe'
+          - '\smss.exe'
+          - '\services.exe'
+          - '\wininit.exe'
+          - '\winlogon.exe'
+          - '\explorer.exe'
+          - '\taskhostw.exe'
+          - '\rundll32.exe'
+          - '\spoolsv.exe'
+          - '\dllhost.exe'
+          - '\conhost.exe'
+          - '\sihost.exe'
+          - '\runtimebroker.exe'
+          - '\searchindexer.exe'
+          - '\ctfmon.exe'
+          - '\dwm.exe'
+    condition: folded and not plain
+    evidence_fields: [Image, CommandLine, ParentImage, User]

@@ -1,0 +1,415 @@
+rules:
+  - id: TG-PRC-011
+    title: Creación de tarea programada o servicio desde un contexto de usuario
+    description: >-
+      Se ejecutó schtasks /create o sc create fuera de una sesión del sistema.
+      Crear tareas o servicios es una forma habitual de mantener el acceso tras
+      reiniciar. Los instaladores legítimos también lo hacen.
+    category: persistencia
+    severity: media
+    mitre: {tactic: TA0003, technique: T1053.005}
+    recommendation: >-
+      Revisa el nombre de la tarea o servicio y el programa que ejecuta. Si no
+      coincide con una instalación que hiciste, elimínalo y analiza el archivo.
+    source: sysmon
+    providers: [Microsoft-Windows-Sysmon]
+    event_ids: [1]
+    selections:
+      schtasks:
+        Image|endswith: '\schtasks.exe'
+        CommandLine|windash|contains: '/create'
+      sc_create:
+        Image|endswith: '\sc.exe'
+        CommandLine|re: ['\screate\s']
+      system_ctx:
+        IntegrityLevel: 'system'
+    condition: (schtasks or sc_create) and not system_ctx
+    evidence_fields: [Image, CommandLine, ParentImage, User]
+
+  - id: TG-PER-001
+    title: Clave de inicio automático modificada en el registro
+    description: >-
+      Se creó, modificó o renombró un valor que ejecuta un programa al iniciar
+      sesión: claves Run/RunOnce/RunOnceEx/Policies\Explorer\Run, UserInitMprLogonScript,
+      Command Processor\AutoRun, Windows\Load y Run, o Shell Folders\Startup. Es la
+      persistencia más común del malware; muchos programas legítimos también la usan.
+    category: persistencia
+    severity: media
+    mitre: {tactic: TA0003, technique: T1547.001}
+    recommendation: >-
+      Mira el valor (Details) y la ruta del programa. Si no lo reconoces,
+      elimina la entrada (Autoruns de Sysinternals ayuda) y analiza el archivo.
+    source: sysmon
+    providers: [Microsoft-Windows-Sysmon]
+    event_ids: [12, 13, 14]
+    selections:
+      runkey:
+        TargetObject|re:
+          - '\\(currentversion|currentversion\\policies\\explorer)\\(run|runonce|runonceex|runservices|runservicesonce)(\\|$)'
+          - '\\environment\\userinitmprlogonscript$'
+          - '\\command processor\\autorun$'
+          - '\\windows nt\\currentversion\\windows\\(load|run)$'
+          - '\\explorer\\(user )?shell folders\\(common )?startup$'
+      runkey_new:
+        NewName|re:
+          - '\\(currentversion|currentversion\\policies\\explorer)\\(run|runonce|runonceex|runservices|runservicesonce)(\\|$)'
+          - '\\environment\\userinitmprlogonscript$'
+          - '\\command processor\\autorun$'
+          - '\\windows nt\\currentversion\\windows\\(load|run)$'
+          - '\\explorer\\(user )?shell folders\\(common )?startup$'
+      removal:
+        EventType: ['DeleteKey', 'DeleteValue']
+    condition: (runkey or runkey_new) and not removal
+    evidence_fields: [TargetObject, NewName, Details, EventType, Image, User]
+
+  - id: TG-PER-002
+    title: Modificación de IFEO, SilentProcessExit o inicio de Winlogon
+    description: >-
+      Se modificó un valor que permite ejecutar código al abrir otro programa
+      (Image File Execution Options Debugger o GlobalFlag, SilentProcessExit
+      MonitorProcess) o que sustituye el shell/Userinit de Winlogon.
+      Se usa para persistencia y para secuestrar herramientas de seguridad.
+    category: persistencia
+    severity: alta
+    mitre: {tactic: TA0003, technique: T1546.012}
+    recommendation: >-
+      Revisa el valor establecido y el proceso que lo escribió (Image). Si no
+      lo hiciste tú, restaura el valor original y analiza el proceso.
+    source: sysmon
+    providers: [Microsoft-Windows-Sysmon]
+    event_ids: [12, 13, 14]
+    selections:
+      hijack:
+        TargetObject|re:
+          - '\\image file execution options\\[^\\]+\\(debugger|globalflag)$'
+          - '\\silentprocessexit\\[^\\]+\\monitorprocess$'
+          - '\\windows nt\\currentversion\\winlogon\\(shell|userinit|taskman|appsetup)$'
+      removal:
+        EventType: ['DeleteKey', 'DeleteValue']
+    condition: hijack and not removal
+    evidence_fields: [TargetObject, Details, EventType, Image, User]
+
+  - id: TG-PER-003
+    title: Suscripción de eventos WMI registrada
+    description: >-
+      Se registró un filtro, consumidor o enlace de eventos WMI. Permite
+      ejecutar código de forma persistente y sin archivos visibles.
+    category: persistencia
+    severity: alta
+    mitre: {tactic: TA0003, technique: T1546.003}
+    recommendation: >-
+      Lista las suscripciones con Get-CimInstance -Namespace root\subscription
+      -ClassName __EventConsumer y elimina las que no reconozcas.
+    source: sysmon
+    providers: [Microsoft-Windows-Sysmon]
+    event_ids: [19, 20, 21]
+    selections:
+      wmi:
+        Operation|exists: true
+      deleted:
+        Operation: 'Deleted'
+    condition: wmi and not deleted
+    evidence_fields: [Operation, EventType, Name, Consumer, Filter, Destination, User]
+
+  - id: TG-PER-004
+    title: Servicio nuevo con ruta de usuario o intérprete de comandos
+    description: >-
+      Se instaló un servicio (evento 7045 del sistema) cuyo ejecutable está en
+      una carpeta de usuario o recurso de red, usa una variable de entorno de
+      usuario sin expandir (%temp%, %appdata%...) o es cmd/PowerShell/otro
+      intérprete. Los servicios legítimos no suelen ejecutarse así.
+    category: persistencia
+    severity: alta
+    mitre: {tactic: TA0003, technique: T1543.003}
+    recommendation: >-
+      Revisa ImagePath y la cuenta. Detén y elimina el servicio (sc delete) si
+      no lo instalaste y analiza el archivo que ejecuta.
+    source: system
+    providers: [Service Control Manager]
+    event_ids: [7045]
+    selections:
+      userpath:
+        ImagePath|re:
+          - '[\\/](appdata|appdat~[0-9]|temp|downloads|downlo~[0-9]|programdata|users[\\/]public)[\\/]'
+          - '(^|[\s"])\\\\[a-z0-9._$-]+\\'
+          - '%(temp|tmp|appdata|localappdata|public|programdata|userprofile)%'
+      shell:
+        ImagePath|re:
+          - '(^|[\\ "])(cmd|powershell|pwsh|mshta|wscript|cscript|rundll32|regsvr32)(\.exe)?([ "]|$)'
+          - '%comspec%'
+    condition: userpath or shell
+    evidence_fields: [ServiceName, ImagePath, ServiceType, StartType, AccountName, WriterUnverified]
+
+  - id: TG-PER-005
+    title: Elemento de persistencia nuevo o modificado respecto a la línea base
+    description: >-
+      El inventario de persistencia (claves Run, servicios, tareas, carpeta de
+      inicio, WMI) detectó un elemento que no estaba en la línea base o cuyo
+      contenido cambió.
+    category: persistencia
+    severity: media
+    mitre: {tactic: TA0003, technique: T1547}
+    recommendation: >-
+      Comprueba si instalaste o actualizaste algo recientemente. Si no, revisa
+      el elemento (Key, Data y PreviousData) y elimínalo si no lo reconoces.
+    source: persistence
+    event_ids: [1, 3]
+    selections:
+      item:
+        Kind|exists: true
+    condition: item
+    evidence_fields: [Kind, Key, Data, PreviousData, Sha256]
+
+  - id: TG-PER-006
+    title: Ejecutable o script creado en la carpeta de inicio
+    description: >-
+      Se creó un ejecutable o script (exe, dll, bat, cmd, vbs, js, hta, ps1,
+      scr...) en la carpeta Startup, que se ejecuta al iniciar sesión. Los
+      accesos directos (.lnk) tienen su propia regla de menor severidad.
+    category: persistencia
+    severity: media
+    mitre: {tactic: TA0003, technique: T1547.001}
+    recommendation: >-
+      Revisa el archivo y el proceso que lo creó. Si no lo reconoces,
+      elimínalo y analiza su origen.
+    source: sysmon
+    providers: [Microsoft-Windows-Sysmon]
+    event_ids: [11]
+    selections:
+      startup:
+        TargetFilename|contains: '\start menu\programs\startup\'
+      executable:
+        TargetFilename|endswith:
+          - '.exe'
+          - '.dll'
+          - '.bat'
+          - '.cmd'
+          - '.vbs'
+          - '.vbe'
+          - '.js'
+          - '.jse'
+          - '.wsf'
+          - '.hta'
+          - '.ps1'
+          - '.scr'
+          - '.com'
+    condition: startup and executable
+    evidence_fields: [TargetFilename, Image, User]
+
+  - id: TG-PER-007
+    title: Tarea programada creada
+    description: >-
+      Se creó una tarea programada (evento 4698 de Seguridad). Es una forma
+      común de persistencia; los programas legítimos también crean tareas.
+    category: persistencia
+    severity: media
+    mitre: {tactic: TA0003, technique: T1053.005}
+    recommendation: >-
+      Revisa TaskName y el contenido (TaskContent): programa, argumentos y
+      cuenta. Elimínala si no la esperabas.
+    source: security
+    providers: [Microsoft-Windows-Security-Auditing]
+    event_ids: [4698]
+    selections:
+      task:
+        TaskName|exists: true
+    condition: task
+    evidence_fields: [TaskName, TaskContent, SubjectUserName, SubjectDomainName]
+
+  - id: TG-PER-008
+    title: Servicio instalado (Seguridad)
+    description: >-
+      Se instaló un servicio en el sistema (evento 4697 de Seguridad).
+    category: persistencia
+    severity: media
+    mitre: {tactic: TA0003, technique: T1543.003}
+    recommendation: >-
+      Revisa ServiceName y ServiceFileName. Si no instalaste software
+      reciente, elimina el servicio y analiza el archivo.
+    source: security
+    providers: [Microsoft-Windows-Security-Auditing]
+    event_ids: [4697]
+    selections:
+      service:
+        ServiceName|exists: true
+    condition: service
+    evidence_fields: [ServiceName, ServiceFileName, ServiceType, ServiceStartType, ServiceAccount, SubjectUserName]
+
+  - id: TG-PER-009
+    title: Acceso directo creado en la carpeta de inicio
+    description: >-
+      Se creó un acceso directo (.lnk) en la carpeta Startup. Es muy frecuente
+      en instalaciones legítimas, pero también es una forma discreta de
+      persistencia.
+    category: persistencia
+    severity: baja
+    mitre: {tactic: TA0003, technique: T1547.001}
+    recommendation: >-
+      Comprueba el destino del acceso directo (propiedades). Elimínalo si no
+      corresponde a un programa que instalaste.
+    source: sysmon
+    providers: [Microsoft-Windows-Sysmon]
+    event_ids: [11]
+    selections:
+      startup:
+        TargetFilename|contains: '\start menu\programs\startup\'
+      shortcut:
+        TargetFilename|endswith: '.lnk'
+    condition: startup and shortcut
+    evidence_fields: [TargetFilename, Image, User]
+
+  - id: TG-PER-010
+    title: Comando que configura IFEO, SilentProcessExit o inicio de Winlogon
+    description: >-
+      reg.exe o PowerShell (Set-ItemProperty/New-ItemProperty) escribieron
+      valores de Image File Execution Options (Debugger/GlobalFlag),
+      SilentProcessExit o Winlogon (Shell/Userinit). Se detecta por la línea de
+      comandos, aunque no haya eventos de registro.
+    category: persistencia
+    severity: alta
+    mitre: {tactic: TA0003, technique: T1546.012}
+    recommendation: >-
+      Revisa el valor escrito y restaura el original si no lo hiciste tú.
+      Identifica el proceso padre y analiza el archivo que se ejecutará.
+    source: sysmon
+    providers: [Microsoft-Windows-Sysmon]
+    event_ids: [1]
+    selections:
+      reg_name:
+        Image|endswith: '\reg.exe'
+      reg_orig:
+        OriginalFileName: 'reg.exe'
+      reg_add:
+        CommandLine|contains: ' add '
+      ps_name:
+        Image|endswith: ['\powershell.exe', '\pwsh.exe']
+      ps_orig:
+        OriginalFileName: ['PowerShell.EXE', 'pwsh.dll']
+      ps_write:
+        CommandLine|re: ['(set|new)-itemproperty', '(^|\s)(sp|ni)\s']
+      ifeo:
+        CommandLine|contains: 'image file execution options'
+      ifeo_value:
+        CommandLine|contains: ['debugger', 'globalflag']
+      silentexit:
+        CommandLine|contains: 'silentprocessexit'
+      winlogon:
+        CommandLine|contains: 'winlogon'
+      winlogon_value:
+        CommandLine|re: ['(^|\s|\\)(shell|userinit)(\s|$)']
+    condition: ((reg_name or reg_orig) and reg_add or (ps_name or ps_orig) and ps_write) and ((ifeo and ifeo_value) or silentexit or (winlogon and winlogon_value))
+    evidence_fields: [Image, CommandLine, ParentImage, User]
+
+  - id: TG-PER-011
+    title: Tarea programada oculta
+    description: >-
+      Hay una tarea programada registrada en el sistema que el Programador de
+      tareas no muestra: su clave de TaskCache no tiene descriptor de seguridad
+      (SD) o no aparece en la lista oficial. Es una técnica real de malware para
+      ocultar su persistencia a schtasks y al Programador de tareas.
+    category: persistencia
+    severity: alta
+    mitre: {tactic: TA0003, technique: T1053.005}
+    recommendation: >-
+      Revisa la clave indicada en HKLM\SOFTWARE\Microsoft\Windows
+      NT\CurrentVersion\Schedule\TaskCache\Tree y el programa que ejecuta
+      (Actions en TaskCache\Tasks). Si no la reconoces, elimina las claves de la
+      tarea y analiza el programa; considera que el equipo puede estar
+      comprometido.
+    source: persistence
+    event_ids: [1, 3]
+    selections:
+      task:
+        Kind: 'scheduled_task'
+      hidden:
+        Data|startswith: 'OCULTA:'
+    condition: task and hidden
+    evidence_fields: [Kind, Key, Data, PreviousData, Sha256]
+
+  - id: TG-PER-012
+    title: Elemento de inicio automático o servicio existente modificado
+    description: >-
+      Cambió el valor de una clave de inicio automático permanente (Run,
+      Winlogon...; no RunOnce) o, en un servicio, la ruta del ejecutable, el
+      ServiceDll o la cuenta, y la nueva ruta no está en System32 ni en la
+      plataforma de Defender. Reemplazar un elemento que ya existía es la forma
+      habitual de secuestrar un programa legítimo. Los cambios solo del tipo de
+      inicio, de RunOnce o de rutas del sistema quedan en TG-PER-005 (Media).
+    category: persistencia
+    severity: alta
+    mitre: {tactic: TA0003, technique: T1547.001}
+    recommendation: >-
+      Compara Data con PreviousData (ChangedParts dice qué cambió). Si la nueva
+      ruta no corresponde a una actualización que hiciste, restaura el valor
+      original y analiza el archivo nuevo.
+    source: persistence
+    event_ids: [3]
+    selections:
+      service:
+        Kind: 'service'
+      sensitive:
+        ChangedParts|contains: ['ImagePath', 'ServiceDll', 'Account', 'desconocido']
+      image_trusted:
+        ImagePath|startswith: ['{systemdrive}\ProgramData\Microsoft\Windows Defender\Platform\', '{systemdrive}\Windows\System32\']
+      dll_trusted:
+        ServiceDll|startswith: ['{systemdrive}\ProgramData\Microsoft\Windows Defender\Platform\', '{systemdrive}\Windows\System32\']
+      no_dll:
+        ServiceDll|exists: false
+      launcher:
+        Launcher: 'true'
+      runkey:
+        Kind: 'run_key'
+      runonce:
+        Key|contains: ['\RunOnce\', '\RunOnceEx\']
+    condition: (service and sensitive and not (image_trusted and not launcher and (dll_trusted or no_dll))) or (runkey and not runonce)
+    evidence_fields: [Kind, Key, Data, PreviousData, ChangedParts, ImagePath, ServiceArgs, Launcher, ServiceDll, Sha256]
+
+  - id: TG-PER-013
+    title: Elemento de persistencia que Tangie no puede verificar
+    description: >-
+      Apareció o cambió un elemento de persistencia que Tangie no pudo leer:
+      acceso denegado incluso a SYSTEM, un archivo bloqueado por otro proceso, un
+      contenedor con demasiadas entradas, un punto de reanálisis en la carpeta de
+      Inicio o un acceso directo (.lnk) mal formado. Ocultar o bloquear un
+      elemento es una forma de impedir que las herramientas de seguridad lo
+      revisen.
+    category: persistencia
+    severity: alta
+    mitre: {tactic: TA0005, technique: T1564}
+    recommendation: >-
+      Revisa el elemento indicado en Key con una cuenta de administrador
+      (permisos, archivo o acceso directo). Si no reconoces por qué está
+      bloqueado u oculto, analiza el equipo con Defender sin conexión.
+    source: persistence
+    event_ids: [1, 3]
+    selections:
+      unverifiable:
+        Data|startswith: ['ILEGIBLE:', 'BLOQUEADO:', 'TRUNCADO:', 'LNK no válido', 'LNK ambiguo:']
+      wmi:
+        Kind: 'wmi_subscription'
+    condition: unverifiable and not wmi
+    evidence_fields: [Kind, Key, Data, PreviousData, Sha256]
+
+  - id: TG-PER-014
+    title: Espacio de nombres WMI que Tangie no puede revisar
+    description: >-
+      Apareció o cambió un espacio de nombres WMI que SYSTEM no puede consultar,
+      o hay más espacios de nombres de los que Tangie revisa. Muchos espacios de
+      Windows y de fabricantes restringen el acceso, así que suele ser legítimo;
+      también es una forma de esconder una suscripción de eventos persistente.
+    category: persistencia
+    severity: media
+    mitre: {tactic: TA0005, technique: T1564}
+    recommendation: >-
+      Si no instalaste software nuevo, revisa los permisos del espacio de nombres
+      indicado en Key (wmimgmt.msc) y busca suscripciones con Get-CimInstance
+      -Namespace <espacio> -ClassName __EventFilter.
+    source: persistence
+    event_ids: [1, 3]
+    selections:
+      unverifiable:
+        Data|startswith: ['ILEGIBLE:', 'BLOQUEADO:', 'TRUNCADO:']
+      wmi:
+        Kind: 'wmi_subscription'
+    condition: unverifiable and wmi
+    evidence_fields: [Kind, Key, Data, PreviousData, Sha256]

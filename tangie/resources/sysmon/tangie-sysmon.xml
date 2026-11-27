@@ -1,0 +1,609 @@
+<!--
+  Tangie-EDR | Configuracion de Sysmon (escrita a mano, compacta, al estilo sysmon-modular)
+  Modificado por Tangie-EDR: este archivo contiene material derivado de los proyectos de abajo,
+  adaptado y ampliado por Tangie-EDR. Ver THIRD_PARTY_NOTICES.md en la raiz del repositorio.
+
+  Esquema: 4.91 (el que imprime "Sysmon64.exe -s" de Sysmon 15.22). Version minima de Sysmon: 15.22.
+  La constante SYSMON_SCHEMA_VERSION de tangie/sysmon/__init__.py debe coincidir con schemaversion.
+
+  Creditos y licencias del contenido que inspira o deriva de otros proyectos:
+  - SwiftOnSecurity/sysmon-config (v74, 2021-07-08), Creative Commons Attribution 4.0
+    https://creativecommons.org/licenses/by/4.0/
+    https://github.com/SwiftOnSecurity/sysmon-config
+    Derivadas: la lista de nombres de canalizacion maliciosos y la idea de vigilar ADS/Zone.Identifier,
+    claves Run y rutas de arranque. Modificado por Tangie-EDR.
+  - olafhartong/sysmon-modular (licencia MIT, pendiente de verificar en el repositorio original)
+    https://github.com/olafhartong/sysmon-modular
+    Inspiracion: estructura modular por tecnica ATT&CK y el atributo name="technique_id=...,technique_name=...".
+
+  Politica de exclusiones (revision de seguridad):
+  - Un atacante controla el nombre y la ruta de sus ejecutables en carpetas de usuario, asi que NUNCA se
+    excluye por "contains" ni "begin with" sobre rutas escribibles por el usuario, ni solo por CommandLine,
+    ni por contenedores AppContainer. Excepciones documentadas y deliberadas:
+      * accesos directos .lnk bajo \AppData\Roaming\Microsoft\Windows\Recent\ (carpeta de historial de
+        documentos recientes: un .lnk ahi no se ejecuta ni arranca solo; solo se excluye la extension .lnk,
+        cualquier otro archivo en esa carpeta se sigue registrando);
+      * escrituras del propio servicio de Tangie (imagen exacta bajo Program Files) en
+        C:\ProgramData\Tangie-EDR\data\, carpeta que Tangie protege con ACL solo de administradores.
+  - Toda otra exclusion es "is" con ruta completa bajo C:\Windows\System32 o C:\Program Files (solo
+    administradores pueden escribir ahi), o una regla Y que combina varios campos.
+  - ProcessCreate se registra sin ninguna exclusion.
+  - Los eventos 4 (estado), 16 (configuracion) y 255 (error) de Sysmon se registran siempre y no se filtran.
+
+  Residuos aceptados (se conocen y se aceptan):
+  - Los navegadores y actualizadores excluidos de NetworkConnect (por imagen) ocultan el trafico de C2 que
+    use esos procesos (navegador sin interfaz, DNS sobre HTTPS). Se acepta por el volumen que generan.
+  - El loopback excluido de NetworkConnect oculta tuneles locales hacia 127.0.0.1.
+  - PipeEvent solo registra nombres conocidos como maliciosos: es de baja fidelidad (el atacante cambia el nombre).
+  - La exclusion de ProcessAccess svchost.exe de System32 hacia lsass.exe con 0x1410/0x1010 (mascaras con lectura
+    de memoria) la usa Windows de forma legitima; un atacante con privilegios de administrador que ejecute codigo
+    dentro de un svchost podria aprovecharla. Residuo aceptado: solo es explotable con privilegios de administrador.
+  - La coincidencia de GrantedAccess por lista exacta de mascaras no cubre combinaciones raras de permisos;
+    por eso ProcessAccess incluye TODO acceso a los procesos criticos y excluye solo mascaras sin lectura de memoria.
+
+  No se usa ArchiveDirectory ni se archivan archivos borrados (evento 23) ni el portapapeles (evento 24).
+  Esta configuracion NO la aplica el servicio de Tangie: la aplica el usuario/instalador con
+  "python -I tools\sysmon_cli.py apply" (ver tangie/sysmon/apply.py).
+-->
+<Sysmon schemaversion="4.91">
+	<HashAlgorithms>sha256,IMPHASH</HashAlgorithms>
+	<CheckRevocation/>
+	<DnsLookup>False</DnsLookup>
+
+	<EventFiltering>
+
+		<!-- 1 ProcessCreate: se registra todo, sin exclusiones -->
+		<RuleGroup name="" groupRelation="or">
+			<ProcessCreate onmatch="exclude">
+			</ProcessCreate>
+		</RuleGroup>
+
+		<!-- 2 FileCreateTime, 5 ProcessTerminate, 9 RawAccessRead, 27/28 bloqueo: desactivados -->
+		<RuleGroup name="" groupRelation="or">
+			<FileCreateTime onmatch="include"/>
+		</RuleGroup>
+		<RuleGroup name="" groupRelation="or">
+			<ProcessTerminate onmatch="include"/>
+		</RuleGroup>
+		<RuleGroup name="" groupRelation="or">
+			<RawAccessRead onmatch="include"/>
+		</RuleGroup>
+		<RuleGroup name="" groupRelation="or">
+			<FileBlockExecutable onmatch="include"/>
+		</RuleGroup>
+		<RuleGroup name="" groupRelation="or">
+			<FileBlockShredding onmatch="include"/>
+		</RuleGroup>
+
+		<!-- 29 FileExecutableDetected: ejecutables PE nuevos fuera de las carpetas del sistema y de programas -->
+		<RuleGroup name="" groupRelation="or">
+			<FileExecutableDetected onmatch="include">
+				<Rule name="technique_id=T1105,technique_name=Ingress Tool Transfer" groupRelation="and">
+					<TargetFilename condition="not begin with">C:\Windows\WinSxS\</TargetFilename>
+					<TargetFilename condition="not begin with">C:\Windows\SoftwareDistribution\</TargetFilename>
+					<TargetFilename condition="not begin with">C:\Windows\servicing\</TargetFilename>
+					<TargetFilename condition="not begin with">C:\Program Files\</TargetFilename>
+					<TargetFilename condition="not begin with">C:\Program Files (x86)\</TargetFilename>
+				</Rule>
+			</FileExecutableDetected>
+		</RuleGroup>
+
+		<!-- 3 NetworkConnect: se registra todo salvo loopback y unos pocos navegadores/actualizadores
+		     (ruta completa bajo Program Files). svchost (Windows Update, Delivery Optimization) NO se excluye. -->
+		<RuleGroup name="" groupRelation="or">
+			<NetworkConnect onmatch="exclude">
+				<DestinationIp condition="is">127.0.0.1</DestinationIp>
+				<DestinationIp condition="is">::1</DestinationIp>
+				<DestinationIp condition="is">0:0:0:0:0:0:0:1</DestinationIp>
+				<Image condition="is">C:\Program Files\Google\Chrome\Application\chrome.exe</Image>
+				<Image condition="is">C:\Program Files (x86)\Google\Chrome\Application\chrome.exe</Image>
+				<Image condition="is">C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe</Image>
+				<Image condition="is">C:\Program Files\Microsoft\Edge\Application\msedge.exe</Image>
+				<Image condition="is">C:\Program Files\Mozilla Firefox\firefox.exe</Image>
+				<Image condition="is">C:\Program Files (x86)\Google\Update\GoogleUpdate.exe</Image>
+				<Image condition="is">C:\Program Files (x86)\Microsoft\EdgeUpdate\MicrosoftEdgeUpdate.exe</Image>
+			</NetworkConnect>
+		</RuleGroup>
+
+		<!-- 6 DriverLoad: se registra todo -->
+		<RuleGroup name="" groupRelation="or">
+			<DriverLoad onmatch="exclude">
+			</DriverLoad>
+		</RuleGroup>
+
+		<!-- 7 ImageLoad: desactivado (volumen alto; no se usa en las reglas) -->
+		<RuleGroup name="" groupRelation="or">
+			<ImageLoad onmatch="include"/>
+		</RuleGroup>
+
+		<!-- 8 CreateRemoteThread: se registra todo. Sin exclusion por StartModule (kernel32 es lo que usa un atacante). -->
+		<RuleGroup name="" groupRelation="or">
+			<CreateRemoteThread onmatch="exclude">
+			</CreateRemoteThread>
+		</RuleGroup>
+
+		<!-- 10 ProcessAccess: se incluye TODO acceso a los procesos criticos y a Tangie, y cualquier llamada con
+		     modulo desconocido (CallTrace UNKNOWN). Las exclusiones (grupo aparte, tienen prioridad) son solo
+		     mascaras que no leen memoria y la pareja svchost hacia lsass con mascaras de consulta habituales. -->
+		<RuleGroup name="" groupRelation="or">
+			<ProcessAccess onmatch="include">
+				<TargetImage name="technique_id=T1003.001,technique_name=OS Credential Dumping: LSASS Memory" condition="is">C:\Windows\System32\lsass.exe</TargetImage>
+				<TargetImage name="technique_id=T1055,technique_name=Process Injection" condition="is">C:\Windows\System32\winlogon.exe</TargetImage>
+				<TargetImage name="technique_id=T1055,technique_name=Process Injection" condition="is">C:\Windows\System32\csrss.exe</TargetImage>
+				<TargetImage name="technique_id=T1685,technique_name=Disable or Modify Tools" condition="end with">\TangieService.exe</TargetImage>
+				<CallTrace name="technique_id=T1055,technique_name=Process Injection" condition="contains">UNKNOWN</CallTrace>
+			</ProcessAccess>
+		</RuleGroup>
+		<RuleGroup name="" groupRelation="or">
+			<ProcessAccess onmatch="exclude">
+				<GrantedAccess condition="is any">0x1000;0x1400;0x100000;0x101000;0x2000</GrantedAccess>
+				<Rule groupRelation="and">
+					<SourceImage condition="is">C:\Windows\System32\svchost.exe</SourceImage>
+					<TargetImage condition="is">C:\Windows\System32\lsass.exe</TargetImage>
+					<GrantedAccess condition="is any">0x1410;0x1010</GrantedAccess>
+				</Rule>
+			</ProcessAccess>
+		</RuleGroup>
+
+		<!-- 11 FileCreate: ejecutables, scripts y accesos directos en rutas escribibles por el usuario (extension
+		     siempre con "end with"); ejecutables en cualquier carpeta salvo Windows y Program Files; carpetas de
+		     inicio, tareas programadas, perfiles de PowerShell y las carpetas de Tangie. -->
+		<RuleGroup name="" groupRelation="or">
+			<FileCreate onmatch="include">
+				<Rule name="technique_id=T1204.002,technique_name=User Execution: Malicious File" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.exe</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1204.002,technique_name=User Execution: Malicious File" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.dll</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1204.002,technique_name=User Execution: Malicious File" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.sys</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1204.002,technique_name=User Execution: Malicious File" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.scr</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1204.002,technique_name=User Execution: Malicious File" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.com</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1204.002,technique_name=User Execution: Malicious File" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.pif</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1204.002,technique_name=User Execution: Malicious File" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.cpl</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1204.002,technique_name=User Execution: Malicious File" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.ocx</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1204.002,technique_name=User Execution: Malicious File" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.msi</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1204.002,technique_name=User Execution: Malicious File" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.appx</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1204.002,technique_name=User Execution: Malicious File" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.msix</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1204.002,technique_name=User Execution: Malicious File" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.url</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1204.002,technique_name=User Execution: Malicious File" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.library-ms</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1204.002,technique_name=User Execution: Malicious File" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.lnk</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1553.005,technique_name=Subvert Trust Controls: Mark-of-the-Web Bypass" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.iso</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1553.005,technique_name=Subvert Trust Controls: Mark-of-the-Web Bypass" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.img</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1553.005,technique_name=Subvert Trust Controls: Mark-of-the-Web Bypass" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.vhd</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1553.005,technique_name=Subvert Trust Controls: Mark-of-the-Web Bypass" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.vhdx</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1218.001,technique_name=System Binary Proxy Execution: Compiled HTML File" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.chm</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1137.006,technique_name=Office Application Startup: Add-ins" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.xll</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1059,technique_name=Command and Scripting Interpreter" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.bat</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1059,technique_name=Command and Scripting Interpreter" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.cmd</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1059.001,technique_name=Command and Scripting Interpreter: PowerShell" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.ps1</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1059.001,technique_name=Command and Scripting Interpreter: PowerShell" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.psm1</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1059.001,technique_name=Command and Scripting Interpreter: PowerShell" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.psd1</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1059,technique_name=Command and Scripting Interpreter" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.vbs</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1059,technique_name=Command and Scripting Interpreter" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.vbe</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1059,technique_name=Command and Scripting Interpreter" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.js</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1059,technique_name=Command and Scripting Interpreter" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.jse</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1059,technique_name=Command and Scripting Interpreter" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.wsf</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1059,technique_name=Command and Scripting Interpreter" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.hta</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1059,technique_name=Command and Scripting Interpreter" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.sct</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1059,technique_name=Command and Scripting Interpreter" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.jar</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1105,technique_name=Ingress Tool Transfer" groupRelation="and">
+					<TargetFilename condition="end with">.exe</TargetFilename>
+					<TargetFilename condition="not begin with">C:\Windows\</TargetFilename>
+					<TargetFilename condition="not begin with">C:\Program Files\</TargetFilename>
+					<TargetFilename condition="not begin with">C:\Program Files (x86)\</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1105,technique_name=Ingress Tool Transfer" groupRelation="and">
+					<TargetFilename condition="end with">.dll</TargetFilename>
+					<TargetFilename condition="not begin with">C:\Windows\</TargetFilename>
+					<TargetFilename condition="not begin with">C:\Program Files\</TargetFilename>
+					<TargetFilename condition="not begin with">C:\Program Files (x86)\</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1105,technique_name=Ingress Tool Transfer" groupRelation="and">
+					<TargetFilename condition="end with">.scr</TargetFilename>
+					<TargetFilename condition="not begin with">C:\Windows\</TargetFilename>
+					<TargetFilename condition="not begin with">C:\Program Files\</TargetFilename>
+					<TargetFilename condition="not begin with">C:\Program Files (x86)\</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1105,technique_name=Ingress Tool Transfer" groupRelation="and">
+					<TargetFilename condition="end with">.sys</TargetFilename>
+					<TargetFilename condition="not begin with">C:\Windows\</TargetFilename>
+					<TargetFilename condition="not begin with">C:\Program Files\</TargetFilename>
+					<TargetFilename condition="not begin with">C:\Program Files (x86)\</TargetFilename>
+				</Rule>
+				<TargetFilename name="technique_id=T1547.001,technique_name=Boot or Logon Autostart Execution: Registry Run Keys / Startup Folder" condition="contains">\Start Menu\Programs\Startup\</TargetFilename>
+				<TargetFilename name="technique_id=T1053.005,technique_name=Scheduled Task/Job: Scheduled Task" condition="contains">\System32\Tasks\</TargetFilename>
+				<TargetFilename name="technique_id=T1053.005,technique_name=Scheduled Task/Job: Scheduled Task" condition="contains">\SysWOW64\Tasks\</TargetFilename>
+				<TargetFilename name="technique_id=T1053.005,technique_name=Scheduled Task/Job: Scheduled Task" condition="contains">\Windows\Tasks\</TargetFilename>
+				<TargetFilename name="technique_id=T1546.013,technique_name=Event Triggered Execution: PowerShell Profile" condition="end with">\profile.ps1</TargetFilename>
+				<TargetFilename name="technique_id=T1546.013,technique_name=Event Triggered Execution: PowerShell Profile" condition="end with">_profile.ps1</TargetFilename>
+				<TargetFilename name="technique_id=T1685,technique_name=Disable or Modify Tools" condition="begin with">C:\Program Files\Tangie-EDR\</TargetFilename>
+				<TargetFilename name="technique_id=T1685,technique_name=Disable or Modify Tools" condition="begin with">C:\ProgramData\Tangie-EDR\</TargetFilename>
+			</FileCreate>
+		</RuleGroup>
+		<RuleGroup name="" groupRelation="or">
+			<FileCreate onmatch="exclude">
+				<Rule groupRelation="and">
+					<TargetFilename condition="end with">.lnk</TargetFilename>
+					<TargetFilename condition="contains">\AppData\Roaming\Microsoft\Windows\Recent\</TargetFilename>
+				</Rule>
+				<Rule groupRelation="and">
+					<Image condition="is">C:\Program Files\Tangie-EDR\TangieService.exe</Image>
+					<TargetFilename condition="begin with">C:\ProgramData\Tangie-EDR\data\</TargetFilename>
+				</Rule>
+			</FileCreate>
+		</RuleGroup>
+
+		<!-- 12/13/14 RegistryEvent: persistencia, secuestro de ejecucion y debilitamiento de defensas -->
+		<RuleGroup name="" groupRelation="or">
+			<RegistryEvent onmatch="include">
+				<TargetObject name="technique_id=T1547.001,technique_name=Boot or Logon Autostart Execution: Registry Run Keys / Startup Folder" condition="contains">\Microsoft\Windows\CurrentVersion\Run</TargetObject>
+				<TargetObject name="technique_id=T1547.001,technique_name=Boot or Logon Autostart Execution: Registry Run Keys / Startup Folder" condition="contains">\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run</TargetObject>
+				<TargetObject name="technique_id=T1547.001,technique_name=Boot or Logon Autostart Execution: Registry Run Keys / Startup Folder" condition="end with">\Explorer\User Shell Folders\Startup</TargetObject>
+				<TargetObject name="technique_id=T1547.001,technique_name=Boot or Logon Autostart Execution: Registry Run Keys / Startup Folder" condition="end with">\Explorer\Shell Folders\Startup</TargetObject>
+				<TargetObject name="technique_id=T1547.001,technique_name=Boot or Logon Autostart Execution: Registry Run Keys / Startup Folder" condition="end with">\Explorer\Shell Folders\Common Startup</TargetObject>
+				<TargetObject name="technique_id=T1547.001,technique_name=Boot or Logon Autostart Execution: Registry Run Keys / Startup Folder" condition="end with">\Explorer\User Shell Folders\Common Startup</TargetObject>
+				<TargetObject name="technique_id=T1547,technique_name=Boot or Logon Autostart Execution" condition="end with">\Microsoft\Windows NT\CurrentVersion\Windows\Load</TargetObject>
+				<TargetObject name="technique_id=T1547,technique_name=Boot or Logon Autostart Execution" condition="end with">\Microsoft\Windows NT\CurrentVersion\Windows\Run</TargetObject>
+				<Rule name="technique_id=T1546.012,technique_name=Event Triggered Execution: Image File Execution Options Injection" groupRelation="and">
+					<TargetObject condition="contains">\Image File Execution Options\</TargetObject>
+					<TargetObject condition="end with">\Debugger</TargetObject>
+				</Rule>
+				<Rule name="technique_id=T1546.012,technique_name=Event Triggered Execution: Image File Execution Options Injection" groupRelation="and">
+					<TargetObject condition="contains">\Image File Execution Options\</TargetObject>
+					<TargetObject condition="end with">\GlobalFlag</TargetObject>
+				</Rule>
+				<TargetObject name="technique_id=T1546.012,technique_name=Event Triggered Execution: Image File Execution Options Injection" condition="contains">\Microsoft\Windows NT\CurrentVersion\SilentProcessExit\</TargetObject>
+				<TargetObject name="technique_id=T1547.004,technique_name=Boot or Logon Autostart Execution: Winlogon Helper DLL" condition="end with">\Winlogon\Shell</TargetObject>
+				<TargetObject name="technique_id=T1547.004,technique_name=Boot or Logon Autostart Execution: Winlogon Helper DLL" condition="end with">\Winlogon\Userinit</TargetObject>
+				<TargetObject name="technique_id=T1547.004,technique_name=Boot or Logon Autostart Execution: Winlogon Helper DLL" condition="contains">\Winlogon\Notify</TargetObject>
+				<Rule name="technique_id=T1543.003,technique_name=Create or Modify System Process: Windows Service" groupRelation="and">
+					<TargetObject condition="contains">\CurrentControlSet\Services\</TargetObject>
+					<TargetObject condition="end with">\ImagePath</TargetObject>
+				</Rule>
+				<Rule name="technique_id=T1543.003,technique_name=Create or Modify System Process: Windows Service" groupRelation="and">
+					<TargetObject condition="contains">\CurrentControlSet\Services\</TargetObject>
+					<TargetObject condition="end with">\ServiceDll</TargetObject>
+				</Rule>
+				<Rule name="technique_id=T1543.003,technique_name=Create or Modify System Process: Windows Service" groupRelation="and">
+					<TargetObject condition="contains">\CurrentControlSet\Services\</TargetObject>
+					<TargetObject condition="end with">\Start</TargetObject>
+				</Rule>
+				<TargetObject name="technique_id=T1037.001,technique_name=Boot or Logon Initialization Scripts: Logon Script (Windows)" condition="end with">\Environment\UserInitMprLogonScript</TargetObject>
+				<TargetObject name="technique_id=T1546,technique_name=Event Triggered Execution" condition="end with">\Command Processor\AutoRun</TargetObject>
+				<TargetObject name="technique_id=T1546.010,technique_name=Event Triggered Execution: AppInit DLLs" condition="contains">AppInit_DLLs</TargetObject>
+				<!-- Sysmon registra HKCU\Software\Classes como HKU\{SID}_Classes\..., sin barra invertida antes de "Classes":
+				     por eso las coincidencias de Classes\ no llevan barra inicial (valen para _Classes\ y para \Classes\). -->
+				<Rule name="technique_id=T1546.015,technique_name=Event Triggered Execution: Component Object Model Hijacking" groupRelation="and">
+					<TargetObject condition="begin with">HKU\</TargetObject>
+					<TargetObject condition="contains">Classes\CLSID\</TargetObject>
+					<TargetObject condition="contains any">\InprocServer32;\LocalServer32;\TreatAs</TargetObject>
+				</Rule>
+				<TargetObject name="technique_id=T1548.002,technique_name=Abuse Elevation Control Mechanism: Bypass User Account Control" condition="contains any">Classes\ms-settings\shell\open\command;Classes\mscfile\shell\open\command;Classes\exefile\shell\open\command;Classes\Folder\shell\open\command</TargetObject>
+				<TargetObject name="technique_id=T1548.002,technique_name=Abuse Elevation Control Mechanism: Bypass User Account Control" condition="end with">\shell\open\command\DelegateExecute</TargetObject>
+				<TargetObject name="technique_id=T1548.002,technique_name=Abuse Elevation Control Mechanism: Bypass User Account Control" condition="end with">\Policies\System\EnableLUA</TargetObject>
+				<TargetObject name="technique_id=T1548.002,technique_name=Abuse Elevation Control Mechanism: Bypass User Account Control" condition="end with">\Policies\System\ConsentPromptBehaviorAdmin</TargetObject>
+				<TargetObject name="technique_id=T1112,technique_name=Modify Registry" condition="end with">\WDigest\UseLogonCredential</TargetObject>
+				<Rule name="technique_id=T1137.006,technique_name=Office Application Startup: Add-ins" groupRelation="and">
+					<TargetObject condition="contains">\Microsoft\Office\</TargetObject>
+					<TargetObject condition="contains">\Addins\</TargetObject>
+				</Rule>
+				<TargetObject name="technique_id=T1137.002,technique_name=Office Application Startup: Office Test" condition="contains">\Office test\Special\Perf</TargetObject>
+				<TargetObject name="technique_id=T1685,technique_name=Disable or Modify Tools" condition="contains">\Windows Defender\Exclusions\</TargetObject>
+				<TargetObject name="technique_id=T1685,technique_name=Disable or Modify Tools" condition="contains">\Windows Defender\Real-Time Protection\</TargetObject>
+				<TargetObject name="technique_id=T1685,technique_name=Disable or Modify Tools" condition="end with">\DisableAntiSpyware</TargetObject>
+				<TargetObject name="technique_id=T1685,technique_name=Disable or Modify Tools" condition="end with">\DisableAntiVirus</TargetObject>
+				<Rule name="technique_id=T1685,technique_name=Disable or Modify Tools" groupRelation="and">
+					<TargetObject condition="contains">\Control\WMI\Autologger\</TargetObject>
+					<TargetObject condition="end with">\Enabled</TargetObject>
+				</Rule>
+				<Rule name="technique_id=T1685,technique_name=Disable or Modify Tools" groupRelation="and">
+					<TargetObject condition="contains">\Control\WMI\Autologger\</TargetObject>
+					<TargetObject condition="end with">\Start</TargetObject>
+				</Rule>
+				<TargetObject name="technique_id=T1685,technique_name=Disable or Modify Tools" condition="contains">\WINEVT\Publishers\{5770385f-c22a-43e0-bf4c-06f5698ffbd9}</TargetObject>
+				<TargetObject name="technique_id=T1685,technique_name=Disable or Modify Tools" condition="contains">\WINEVT\Channels\Microsoft-Windows-Sysmon/Operational</TargetObject>
+				<TargetObject name="technique_id=T1685,technique_name=Disable or Modify Tools" condition="end with">\Environment\COMPlus_ETWEnabled</TargetObject>
+				<TargetObject name="technique_id=T1547.002,technique_name=Boot or Logon Autostart Execution: Authentication Package" condition="end with">\Control\Lsa\Authentication Packages</TargetObject>
+				<TargetObject name="technique_id=T1547.005,technique_name=Boot or Logon Autostart Execution: Security Support Provider" condition="end with">\Control\Lsa\Security Packages</TargetObject>
+				<TargetObject name="technique_id=T1556.002,technique_name=Modify Authentication Process: Password Filter DLL" condition="end with">\Control\Lsa\Notification Packages</TargetObject>
+				<TargetObject name="technique_id=T1685,technique_name=Disable or Modify Tools" condition="end with">\Control\Lsa\RunAsPPL</TargetObject>
+				<TargetObject name="technique_id=T1685,technique_name=Disable or Modify Tools" condition="contains">\Services\SysmonDrv\</TargetObject>
+				<TargetObject name="technique_id=T1685,technique_name=Disable or Modify Tools" condition="contains">\Services\Sysmon64\</TargetObject>
+				<TargetObject name="technique_id=T1685,technique_name=Disable or Modify Tools" condition="contains">\Services\Sysmon\</TargetObject>
+				<TargetObject name="technique_id=T1685,technique_name=Disable or Modify Tools" condition="contains">\Services\TangieService\</TargetObject>
+			</RegistryEvent>
+		</RuleGroup>
+
+		<!-- 15 FileCreateStreamHash: Zone.Identifier (marca de la web) de ejecutables y scripts.
+		     Dos formas por extension (con "end with"): el nombre del archivo o el nombre con la secuencia
+		     :Zone.Identifier, porque Sysmon puede informar la ruta de cualquiera de las dos maneras. -->
+		<RuleGroup name="" groupRelation="or">
+			<FileCreateStreamHash onmatch="include">
+				<Rule name="technique_id=T1204.002,technique_name=User Execution: Malicious File" groupRelation="and">
+					<Contents condition="contains">ZoneId</Contents>
+					<TargetFilename condition="end with">.exe</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1204.002,technique_name=User Execution: Malicious File" groupRelation="and">
+					<Contents condition="contains">ZoneId</Contents>
+					<TargetFilename condition="end with">.exe:Zone.Identifier</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1204.002,technique_name=User Execution: Malicious File" groupRelation="and">
+					<Contents condition="contains">ZoneId</Contents>
+					<TargetFilename condition="end with">.dll</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1204.002,technique_name=User Execution: Malicious File" groupRelation="and">
+					<Contents condition="contains">ZoneId</Contents>
+					<TargetFilename condition="end with">.dll:Zone.Identifier</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1204.002,technique_name=User Execution: Malicious File" groupRelation="and">
+					<Contents condition="contains">ZoneId</Contents>
+					<TargetFilename condition="end with">.scr</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1204.002,technique_name=User Execution: Malicious File" groupRelation="and">
+					<Contents condition="contains">ZoneId</Contents>
+					<TargetFilename condition="end with">.scr:Zone.Identifier</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1204.002,technique_name=User Execution: Malicious File" groupRelation="and">
+					<Contents condition="contains">ZoneId</Contents>
+					<TargetFilename condition="end with">.msi</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1204.002,technique_name=User Execution: Malicious File" groupRelation="and">
+					<Contents condition="contains">ZoneId</Contents>
+					<TargetFilename condition="end with">.msi:Zone.Identifier</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1059,technique_name=Command and Scripting Interpreter" groupRelation="and">
+					<Contents condition="contains">ZoneId</Contents>
+					<TargetFilename condition="end with">.bat</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1059,technique_name=Command and Scripting Interpreter" groupRelation="and">
+					<Contents condition="contains">ZoneId</Contents>
+					<TargetFilename condition="end with">.bat:Zone.Identifier</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1059,technique_name=Command and Scripting Interpreter" groupRelation="and">
+					<Contents condition="contains">ZoneId</Contents>
+					<TargetFilename condition="end with">.cmd</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1059,technique_name=Command and Scripting Interpreter" groupRelation="and">
+					<Contents condition="contains">ZoneId</Contents>
+					<TargetFilename condition="end with">.cmd:Zone.Identifier</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1059.001,technique_name=Command and Scripting Interpreter: PowerShell" groupRelation="and">
+					<Contents condition="contains">ZoneId</Contents>
+					<TargetFilename condition="end with">.ps1</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1059.001,technique_name=Command and Scripting Interpreter: PowerShell" groupRelation="and">
+					<Contents condition="contains">ZoneId</Contents>
+					<TargetFilename condition="end with">.ps1:Zone.Identifier</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1059,technique_name=Command and Scripting Interpreter" groupRelation="and">
+					<Contents condition="contains">ZoneId</Contents>
+					<TargetFilename condition="end with">.vbs</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1059,technique_name=Command and Scripting Interpreter" groupRelation="and">
+					<Contents condition="contains">ZoneId</Contents>
+					<TargetFilename condition="end with">.vbs:Zone.Identifier</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1059,technique_name=Command and Scripting Interpreter" groupRelation="and">
+					<Contents condition="contains">ZoneId</Contents>
+					<TargetFilename condition="end with">.js</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1059,technique_name=Command and Scripting Interpreter" groupRelation="and">
+					<Contents condition="contains">ZoneId</Contents>
+					<TargetFilename condition="end with">.js:Zone.Identifier</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1059,technique_name=Command and Scripting Interpreter" groupRelation="and">
+					<Contents condition="contains">ZoneId</Contents>
+					<TargetFilename condition="end with">.hta</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1059,technique_name=Command and Scripting Interpreter" groupRelation="and">
+					<Contents condition="contains">ZoneId</Contents>
+					<TargetFilename condition="end with">.hta:Zone.Identifier</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1204.002,technique_name=User Execution: Malicious File" groupRelation="and">
+					<Contents condition="contains">ZoneId</Contents>
+					<TargetFilename condition="end with">.lnk</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1204.002,technique_name=User Execution: Malicious File" groupRelation="and">
+					<Contents condition="contains">ZoneId</Contents>
+					<TargetFilename condition="end with">.lnk:Zone.Identifier</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1059,technique_name=Command and Scripting Interpreter" groupRelation="and">
+					<Contents condition="contains">ZoneId</Contents>
+					<TargetFilename condition="end with">.jar</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1059,technique_name=Command and Scripting Interpreter" groupRelation="and">
+					<Contents condition="contains">ZoneId</Contents>
+					<TargetFilename condition="end with">.jar:Zone.Identifier</TargetFilename>
+				</Rule>
+			</FileCreateStreamHash>
+		</RuleGroup>
+
+		<!-- 17/18 PipeEvent: solo nombres de canalizaciones conocidos como maliciosos (baja fidelidad) -->
+		<RuleGroup name="" groupRelation="or">
+			<PipeEvent onmatch="include">
+				<PipeName name="technique_id=T1021.002,technique_name=Remote Services: SMB/Windows Admin Shares" condition="contains any">\PSEXESVC;\paexec;\remcom;\csexec</PipeName>
+				<PipeName name="technique_id=T1055,technique_name=Process Injection" condition="contains any">\MSSE-;\postex_;\status_;\msagent_</PipeName>
+			</PipeEvent>
+		</RuleGroup>
+
+		<!-- 19/20/21 WmiEvent: se registra todo -->
+		<RuleGroup name="" groupRelation="or">
+			<WmiEvent onmatch="exclude">
+			</WmiEvent>
+		</RuleGroup>
+
+		<!-- 22 DnsQuery: se registra todo salvo las consultas inversas (.arpa) hechas por svchost de System32 -->
+		<RuleGroup name="" groupRelation="or">
+			<DnsQuery onmatch="exclude">
+				<Rule groupRelation="and">
+					<Image condition="is">C:\Windows\System32\svchost.exe</Image>
+					<QueryName condition="end with">.arpa</QueryName>
+				</Rule>
+			</DnsQuery>
+		</RuleGroup>
+
+		<!-- 23 FileDelete (archivado): desactivado de forma explicita. 24 ClipboardChange: desactivado (privacidad) -->
+		<RuleGroup name="" groupRelation="or">
+			<FileDelete onmatch="include"/>
+		</RuleGroup>
+		<RuleGroup name="" groupRelation="or">
+			<ClipboardChange onmatch="include"/>
+		</RuleGroup>
+
+		<!-- 25 ProcessTampering: se registra todo -->
+		<RuleGroup name="" groupRelation="or">
+			<ProcessTampering onmatch="exclude">
+			</ProcessTampering>
+		</RuleGroup>
+
+		<!-- 26 FileDeleteDetected: borrado de ejecutables/scripts en rutas de usuario, de las carpetas de Tangie y de registros .evtx -->
+		<RuleGroup name="" groupRelation="or">
+			<FileDeleteDetected onmatch="include">
+				<Rule name="technique_id=T1070.004,technique_name=Indicator Removal: File Deletion" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<IsExecutable condition="is">True</IsExecutable>
+				</Rule>
+				<Rule name="technique_id=T1070.004,technique_name=Indicator Removal: File Deletion" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.ps1</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1070.004,technique_name=Indicator Removal: File Deletion" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.bat</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1070.004,technique_name=Indicator Removal: File Deletion" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.cmd</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1070.004,technique_name=Indicator Removal: File Deletion" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.vbs</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1070.004,technique_name=Indicator Removal: File Deletion" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.js</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1070.004,technique_name=Indicator Removal: File Deletion" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.hta</TargetFilename>
+				</Rule>
+				<Rule name="technique_id=T1070.004,technique_name=Indicator Removal: File Deletion" groupRelation="and">
+					<TargetFilename condition="contains any">\Users\;\Temp\;\ProgramData\</TargetFilename>
+					<TargetFilename condition="end with">.lnk</TargetFilename>
+				</Rule>
+				<TargetFilename name="technique_id=T1685,technique_name=Disable or Modify Tools" condition="begin with">C:\Program Files\Tangie-EDR\</TargetFilename>
+				<TargetFilename name="technique_id=T1685,technique_name=Disable or Modify Tools" condition="begin with">C:\ProgramData\Tangie-EDR\</TargetFilename>
+				<TargetFilename name="technique_id=T1685.005,technique_name=Clear Windows Event Logs" condition="end with">.evtx</TargetFilename>
+			</FileDeleteDetected>
+		</RuleGroup>
+		<RuleGroup name="" groupRelation="or">
+			<FileDeleteDetected onmatch="exclude">
+				<Rule groupRelation="and">
+					<TargetFilename condition="end with">.lnk</TargetFilename>
+					<TargetFilename condition="contains">\AppData\Roaming\Microsoft\Windows\Recent\</TargetFilename>
+				</Rule>
+				<Rule groupRelation="and">
+					<Image condition="is">C:\Program Files\Tangie-EDR\TangieService.exe</Image>
+					<TargetFilename condition="begin with">C:\ProgramData\Tangie-EDR\data\</TargetFilename>
+				</Rule>
+			</FileDeleteDetected>
+		</RuleGroup>
+
+	</EventFiltering>
+</Sysmon>

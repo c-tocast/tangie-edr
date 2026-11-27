@@ -1,0 +1,6 @@
+# Dependencias de desarrollo y empaquetado
+-c requirements-service.txt
+-c requirements-gui.txt
+pytest
+pip-tools
+pyinstaller

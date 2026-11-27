@@ -1,0 +1,6 @@
+# Dependencias del servicio (sin bibliotecas de GUI). Compilar con:
+#   pip-compile --strip-extras --generate-hashes --allow-unsafe requirements-service.in -o requirements-service.txt
+pywin32
+psutil
+PyYAML
+pydantic

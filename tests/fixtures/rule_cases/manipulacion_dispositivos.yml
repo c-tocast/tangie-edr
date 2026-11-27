@@ -1,0 +1,62 @@
+TG-TMP-001:
+  - {name: registro borrado, expect: true, fields: {SubjectUserName: 'admin'}}
+  - {name: evento vacio, expect: false, fields: {}}
+TG-TMP-002:
+  - {name: Sysmon detenido, expect: true, event_id: 4, fields: {State: 'Stopped'}}
+  - {name: configuracion cambiada, expect: true, event_id: 16, fields: {Configuration: 'sysmonconfig.xml'}}
+  - {name: Sysmon iniciado, expect: false, event_id: 4, fields: {State: 'Started'}}
+TG-TMP-003:
+  - {name: politica cambiada, expect: true, fields: {AuditPolicyChanges: '%%8448'}}
+  - {name: sin cambios, expect: false, fields: {CategoryId: '%%8274'}}
+TG-TMP-004:
+  - {name: Sysmon ausente, expect: true, event_id: 1, fields: {Detail: 'Sysmon no instalado'}}
+  - {name: canal desactivado, expect: true, event_id: 5, fields: {Detail: 'canal', Channel: 'Microsoft-Windows-Sysmon/Operational'}}
+  - {name: evento sin ningun campo opcional, expect: true, event_id: 3, fields: {}}
+  - {name: servicio y controlador ausentes, expect: true, event_id: 1, fields: {Detail: 'falta el controlador SysmonDrv', Expected: 'servicio y controlador de Sysmon instalados', Actual: 'falta: controlador'}}
+  - {name: Sysmon no fiable, expect: true, event_id: 2, fields: {Detail: 'Sysmon no es de confianza: firma de Sysmon no válida o no emitida por Microsoft', Path: 'C:\WINDOWS\Sysmon64.exe', Expected: 'binario firmado por Microsoft en el directorio de Windows', Actual: 'cdcdcdcdcdcd'}}
+  - {name: proveedor ETW alterado, expect: true, event_id: 2, fields: {Detail: 'registro del proveedor ETW de Sysmon alterado', Expected: 'C:\WINDOWS\Sysmon64.exe', Actual: 'ResourceFileName=C:\Users\x\evil.dll', Path: 'C:\WINDOWS\Sysmon64.exe'}}
+  - {name: Sysmon detenido, expect: true, event_id: 3, fields: {Detail: 'Sysmon detenido: servicio stopped', Expected: running, Actual: 'servicio stopped', Path: 'C:\WINDOWS\Sysmon64.exe'}}
+  - {name: deriva de configuracion, expect: true, event_id: 4, fields: {Detail: 'la configuración activa de Sysmon difiere de la línea base', Expected: aaaaaaaaaaaa, Actual: bbbbbbbbbbbb}}
+TG-TMP-005:
+  - {name: eventos descartados, expect: true, event_id: 10, fields: {Detail: 'cola llena', Count: '500'}}
+  - {name: sin ningun campo, expect: true, event_id: 9, fields: {}}
+TG-TMP-006:
+  - {name: hueco en el registro, expect: true, event_id: 6, fields: {Detail: 'marcador perdido'}}
+  - {name: servicio parado sin campos, expect: true, event_id: 7, fields: {}}
+  - {name: servicio inactivo tras un hueco de latido, expect: true, event_id: 7, fields: {Detail: 'el servicio de Tangie estuvo inactivo', Seconds: '300', Expected: 'hueco máximo de 120 s', Actual: '300 s sin latido'}}
+TG-TMP-007:
+  - {name: archivo modificado, expect: true, fields: {Detail: 'regla modificada', Path: 'C:\x.yml'}}
+  - {name: archivo de la instalacion modificado, expect: true, event_id: 8, fields: {Detail: 'archivo de Tangie modificado', Path: 'C:\Program Files\Tangie-EDR\resources\rules\procesos.yml', Expected: aaaaaaaaaaaa, Actual: bbbbbbbbbbbb}}
+  - {name: linea base de Sysmon insegura, expect: true, event_id: 8, fields: {Detail: 'línea base de Sysmon inválida o insegura: ACL', Path: 'C:\ProgramData\Tangie-EDR\data\sysmon_baseline.json', Expected: 'archivo de solo administradores con formato válido', Actual: 'inválido o inseguro'}}
+  - {name: sin ningun campo, expect: true, fields: {}}
+TG-TMP-008:
+  - {name: registro borrado, expect: true, fields: {Channel: 'Security', SubjectUserName: 'admin'}}
+  - {name: sin canal, expect: false, fields: {SubjectUserName: 'admin'}}
+TG-TMP-012:
+  - {name: evento falsificado, expect: true, event_id: 11, fields: {Channel: System, Detail: 'evento 7045 con proceso escritor no esperado', Expected: services.exe, Actual: 'PID 4242'}}
+  - {name: sin ningun campo, expect: true, event_id: 11, fields: {}}
+TG-TMP-013:
+  - {name: canal Security escribible por otros, expect: true, event_id: 12, fields: {Channel: Security, Detail: permisos del canal alterados, Actual: 'S-1-5-11'}}
+  - {name: sin ningun campo, expect: true, event_id: 12, fields: {}}
+TG-DEV-001:
+  - {name: dispositivo nuevo, expect: true, fields: {Ip: '192.168.1.50', Mac: 'aa:bb:cc:dd:ee:ff'}}
+  - {name: sin IP, expect: false, fields: {Mac: 'aa:bb:cc:dd:ee:ff'}}
+TG-DEV-002:
+  - {name: cambio de MAC, expect: true, fields: {Ip: '192.168.1.50', Mac: 'aa:bb:cc:dd:ee:ff', PreviousMac: '11:22:33:44:55:66', IsGateway: 'false'}}
+  - {name: puerta de enlace va a DEV-003, expect: false, fields: {Ip: '192.168.1.1', Mac: 'aa:bb:cc:dd:ee:ff', PreviousMac: '11:22:33:44:55:66', IsGateway: 'True'}}
+  - {name: sin IP, expect: false, fields: {Mac: 'aa:bb:cc:dd:ee:ff'}}
+  - {name: una MAC responde por muchas IP, expect: true, fields: {Ip: '192.168.1.20', Mac: 'aa:bb:cc:dd:ee:ff', IsGateway: 'false', Detail: 'la MAC aa:bb:cc:dd:ee:ff responde por 9 direcciones IP'}}
+  - {name: de MAC real a aleatoria sigue Alta, expect: true, fields: {Ip: '192.168.1.50', Mac: '02:bb:cc:dd:ee:ff', PreviousMac: '00:22:33:44:55:66', IsGateway: 'false', MacRandom: 'true', PreviousMacRandom: 'false'}}
+  - {name: rotacion aleatoria va a DEV-004, expect: false, fields: {Ip: '192.168.1.50', Mac: '02:bb:cc:dd:ee:ff', PreviousMac: '06:22:33:44:55:66', IsGateway: 'false', MacRandom: 'true', PreviousMacRandom: 'true'}}
+  - {name: aleatoria a aleatoria con Detail sigue Alta, expect: true, fields: {Ip: '192.168.1.50', Mac: '02:bb:cc:dd:ee:ff', PreviousMac: '06:22:33:44:55:66', IsGateway: 'false', MacRandom: 'true', PreviousMacRandom: 'true', Detail: 'estado final tras ráfaga suprimida'}}
+  - {name: MAC global explicita, expect: true, fields: {Ip: '192.168.1.50', Mac: '00:bb:cc:dd:ee:ff', PreviousMac: '00:22:33:44:55:66', IsGateway: 'false', MacRandom: 'false', PreviousMacRandom: 'false'}}
+TG-DEV-004:
+  - {name: rotacion de MAC aleatoria, expect: true, fields: {Ip: '192.168.1.50', Mac: '02:bb:cc:dd:ee:ff', PreviousMac: '06:22:33:44:55:66', IsGateway: 'false', MacRandom: 'true', PreviousMacRandom: 'true'}}
+  - {name: de real a aleatoria no baja, expect: false, fields: {Ip: '192.168.1.50', Mac: '02:bb:cc:dd:ee:ff', PreviousMac: '00:22:33:44:55:66', IsGateway: 'false', MacRandom: 'true', PreviousMacRandom: 'false'}}
+  - {name: con Detail no baja, expect: false, fields: {Ip: '192.168.1.50', Mac: '02:bb:cc:dd:ee:ff', IsGateway: 'false', MacRandom: 'true', PreviousMacRandom: 'true', Detail: 'la MAC responde por 9 IP'}}
+  - {name: MAC global, expect: false, fields: {Ip: '192.168.1.50', Mac: '00:bb:cc:dd:ee:ff', IsGateway: 'false', MacRandom: 'false'}}
+  - {name: puerta de enlace con MAC aleatoria va a DEV-003, expect: false, fields: {Ip: '192.168.1.1', Mac: '02:bb:cc:dd:ee:ff', PreviousMac: '06:22:33:44:55:66', IsGateway: 'true', MacRandom: 'true', PreviousMacRandom: 'true'}}
+TG-DEV-003:
+  - {name: puerta de enlace con MAC aleatoria sigue Critica, expect: true, fields: {Ip: '192.168.1.1', Mac: '02:bb:cc:dd:ee:ff', PreviousMac: '06:22:33:44:55:66', IsGateway: 'true', MacRandom: 'true', PreviousMacRandom: 'true'}}
+  - {name: cambio en la puerta de enlace, expect: true, fields: {Ip: '192.168.1.1', Mac: 'aa:bb:cc:dd:ee:ff', PreviousMac: '11:22:33:44:55:66', IsGateway: 'true'}}
+  - {name: dispositivo normal, expect: false, fields: {Ip: '192.168.1.50', Mac: 'aa:bb:cc:dd:ee:ff', IsGateway: 'false'}}

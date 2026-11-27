@@ -1,0 +1,65 @@
+TG-PWS-001:
+  - {name: amsiutils, expect: true, fields: {ScriptBlockText: '[Ref].Assembly.GetType(''System.Management.Automation.AmsiUtils'')'}}
+  - {name: mimikatz en mayusculas, expect: true, fields: {ScriptBlockText: 'IEX Invoke-Mimikatz -DumpCreds'}}
+  - {name: carga reflexiva, expect: true, fields: {ScriptBlockText: '[Reflection.Assembly]::Load($b)'}}
+  - {name: base64 mas iex, expect: true, fields: {ScriptBlockText: '$d=[Convert]::FromBase64String($s); iex ([Text.Encoding]::UTF8.GetString($d))'}}
+  - {name: iex al final de la cadena, expect: true, fields: {ScriptBlockText: '$d=[Convert]::FromBase64String($s); [Text.Encoding]::UTF8.GetString($d)|iex'}}
+  - {name: iex entre comillas y punto y coma, expect: true, fields: {ScriptBlockText: '$d=[Convert]::FromBase64String($s); "x";iex;'}}
+  - {name: cadena partida con concatenacion, expect: true, fields: {ScriptBlockText: '[Ref].Assembly.GetType(''System.Management.Automation.Ams''+''iUtils'')'}}
+  - {name: cadena partida con comillas dobles, expect: true, fields: {ScriptBlockText: '[Ref].Assembly.GetType("System.Management.Automation.Ams"+"iUtils")'}}
+  - {name: concatenacion con espacios, expect: true, fields: {ScriptBlockText: "$a = 'Amsi' + 'InitFailed'"}}
+  - {name: acento grave dentro del marcador, expect: true, fields: {ScriptBlockText: "[Ref].Assembly.GetType('System.Management.Automation.a`msiutils')"}}
+  - {name: iex entre llaves, expect: true, fields: {ScriptBlockText: '$d=[Convert]::FromBase64String($s); &{iex($x)}'}}
+  - {name: iex al final dentro de llaves, expect: true, fields: {ScriptBlockText: '$d=[Convert]::FromBase64String($s); & {$x|iex}'}}
+  - {name: iex tras barra invertida, expect: true, fields: {ScriptBlockText: '$d=[Convert]::FromBase64String($s); .\iex'}}
+  - {name: AmsiScanBuffer, expect: true, fields: {ScriptBlockText: 'AmsiScanBuffer patch'}}
+  - {name: ETW provider, expect: true, fields: {ScriptBlockText: '[Ref].Assembly.GetType("System.Management.Automation.Tracing.PSEtwLogProvider")'}}
+  - {name: cachedGroupPolicySettings, expect: true, fields: {ScriptBlockText: '$x = [Ref].Assembly.GetType("System.Management.Automation.Utils").GetField("cachedGroupPolicySettings","NonPublic,Static")'}}
+  - {name: EnableScriptBlockLogging, expect: true, fields: {ScriptBlockText: '$s["HKEY_LOCAL_MACHINE\Software\Policies\Microsoft\Windows\PowerShell\ScriptB lockLogging"]["EnableScriptBlockLogging"] = 0'}}
+  - {name: GetDelegateForFunctionPointer, expect: true, fields: {ScriptBlockText: '[Runtime.InteropServices.Marshal]::GetDelegateForFunctionPointer($p,$t)'}}
+  - {name: marcador partido entre dos fragmentos, expect: true, fields: {ScriptBlockText: 'iUtils'')', ScriptBlockJoined: '[Ref].Assembly.GetType(''System.Management.Automation.AmsiUtils'')'}}
+  - {name: marcador partido sin ScriptBlockJoined no se ve en el fragmento, expect: false, note: por eso el colector siempre rellena ScriptBlockJoined, fields: {ScriptBlockText: 'iUtils'')'}}
+  - {name: base64 en un fragmento e iex en el siguiente, expect: true, fields: {ScriptBlockText: '; iex $x', ScriptBlockJoined: '$d=[Convert]::FromBase64String($s)  ; iex $x'}}
+  - {name: fragmento unido inocuo, expect: false, fields: {ScriptBlockText: 'Sort-Object Length', ScriptBlockJoined: 'Get-ChildItem C:\temp | Sort-Object Length'}}
+  - {name: script normal, expect: false, fields: {ScriptBlockText: 'Get-ChildItem C:\temp | Sort-Object Length'}}
+  - {name: solo base64 sin ejecucion, expect: false, fields: {ScriptBlockText: '$d=[Convert]::FromBase64String($s); Set-Content a.bin $d'}}
+  - {name: iex como parte de otra palabra, expect: false, fields: {ScriptBlockText: 'Write-Host variexible; [Convert]::FromBase64String($s)'}}
+  - {name: concatenacion inocua, expect: false, fields: {ScriptBlockText: "Write-Host 'Hola' + 'Mundo'"}}
+TG-NET-001:
+  - {name: exe en Downloads, expect: true, fields: {Image: 'C:\Users\x\Downloads\a.exe', Initiated: 'true', DestinationIp: '8.8.8.8'}}
+  - {name: prefijo extendido y mayusculas, expect: true, fields: {Image: '\\?\C:\USERS\X\APPDATA\LOCAL\TEMP\A.EXE', Initiated: 'true', DestinationIp: '8.8.8.8'}}
+  - {name: nombre corto 8.3 de Downloads, expect: true, fields: {Image: 'C:\Users\x\DOWNLO~1\a.exe', Initiated: 'true', DestinationIp: '8.8.8.8'}}
+  - {name: nombre corto 8.3 de Temp bajo AppData, expect: true, fields: {Image: 'C:\Users\x\APPDAT~1\Local\Temp\a.exe', Initiated: 'true', DestinationIp: '8.8.8.8'}}
+  - {name: ProgramData, expect: true, fields: {Image: 'C:\ProgramData\evil\a.exe', Initiated: 'true', DestinationIp: '8.8.8.8'}}
+  - {name: Users Public, expect: true, fields: {Image: 'C:\Users\Public\a.exe', Initiated: 'true', DestinationIp: '8.8.8.8'}}
+  - {name: ejecutable en recurso de red UNC, expect: true, fields: {Image: '\\srv\share\a.exe', Initiated: 'true', DestinationIp: '8.8.8.8'}}
+  - {name: separador con barra normal, expect: true, fields: {Image: 'C:/Users/x/Downloads/a.exe', Initiated: 'true', DestinationIp: '8.8.8.8'}}
+  - {name: conexion entrante, expect: false, fields: {Image: 'C:\Users\x\Downloads\a.exe', Initiated: 'false', DestinationIp: '8.8.8.8'}}
+  - {name: bucle local, expect: false, fields: {Image: 'C:\Users\x\Downloads\a.exe', Initiated: 'true', DestinationIp: '127.0.0.1'}}
+  - {name: programa instalado, expect: false, fields: {Image: 'C:\Program Files\App\a.exe', Initiated: 'true', DestinationIp: '8.8.8.8'}}
+  - {name: Defender en ProgramData, expect: false, fields: {Image: 'C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.24090.11-0\MsMpEng.exe', Initiated: 'true', DestinationIp: '20.1.1.1'}}
+  - {name: documentado - AppData Local Programs, expect: false, note: AppData general no se incluye por falsos positivos, fields: {Image: 'C:\Users\x\AppData\Local\Programs\app\a.exe', Initiated: 'true', DestinationIp: '8.8.8.8'}}
+TG-NET-002:
+  - {name: mshta saliente, expect: true, fields: {Image: 'C:\Windows\System32\mshta.exe', Initiated: 'true', DestinationIp: '1.2.3.4'}}
+  - {name: mshta con s larga U+017F es el mismo archivo en NTFS, expect: true, fields: {Image: "C:\\Windows\\System32\\m\u017fhta.exe", Initiated: 'true', DestinationIp: '1.2.3.4'}}
+  - {name: mshta con i sin punto no relacionado, expect: false, fields: {Image: "C:\\Windows\\System32\\\u0131mshta.exe", Initiated: 'true', DestinationIp: '1.2.3.4'}}
+  - {name: rundll32 en mayusculas, expect: true, fields: {Image: 'C:\WINDOWS\SYSTEM32\RUNDLL32.EXE', Initiated: 'true', DestinationIp: '1.2.3.4'}}
+  - {name: navegador, expect: false, fields: {Image: 'C:\Program Files\Chrome\chrome.exe', Initiated: 'true', DestinationIp: '1.2.3.4'}}
+  - {name: mshta a bucle local, expect: false, fields: {Image: 'C:\Windows\System32\mshta.exe', Initiated: 'true', DestinationIp: '::1'}}
+  - {name: msiexec va a TG-NET-004, expect: false, fields: {Image: 'C:\Windows\System32\msiexec.exe', Initiated: 'true', DestinationIp: '1.2.3.4'}}
+  - {name: binario renombrado con OriginalFileName completado por el colector, expect: true, fields: {Image: 'C:\Users\x\AppData\Local\Temp\upd.exe', OriginalFileName: 'mshta.exe', Initiated: 'true', DestinationIp: '1.2.3.4'}}
+  - {name: OriginalFileName en mayusculas, expect: true, fields: {Image: 'C:\Temp\q.exe', OriginalFileName: 'RUNDLL32.EXE', Initiated: 'true', DestinationIp: '1.2.3.4'}}
+  - {name: OriginalFileName inocuo, expect: false, fields: {Image: 'C:\Temp\q.exe', OriginalFileName: 'chrome.exe', Initiated: 'true', DestinationIp: '1.2.3.4'}}
+  - {name: renombrado a bucle local, expect: false, fields: {Image: 'C:\Temp\q.exe', OriginalFileName: 'mshta.exe', Initiated: 'true', DestinationIp: '127.0.0.1'}}
+  - {name: documentado - binario renombrado sin OriginalFileName (proceso anterior al colector), expect: false, note: sin entrada en el cruce por ProcessGuid no hay OriginalFileName, fields: {Image: 'C:\Temp\q.exe', Initiated: 'true', DestinationIp: '1.2.3.4'}}
+TG-NET-003:
+  - {name: puerto 4444, expect: true, fields: {Image: 'C:\a.exe', DestinationPort: '4444', Initiated: 'true', DestinationIp: '1.2.3.4'}}
+  - {name: puerto 31337, expect: true, fields: {Image: 'C:\a.exe', DestinationPort: '31337', Initiated: 'true', DestinationIp: '1.2.3.4'}}
+  - {name: puerto 443, expect: false, fields: {Image: 'C:\a.exe', DestinationPort: '443', Initiated: 'true', DestinationIp: '1.2.3.4'}}
+  - {name: entrante, expect: false, fields: {Image: 'C:\a.exe', DestinationPort: '4444', Initiated: 'false', DestinationIp: '1.2.3.4'}}
+TG-NET-004:
+  - {name: msiexec saliente, expect: true, fields: {Image: 'C:\Windows\System32\msiexec.exe', Initiated: 'true', DestinationIp: '1.2.3.4'}}
+  - {name: msiexec en mayusculas, expect: true, fields: {Image: 'C:\WINDOWS\SYSTEM32\MSIEXEC.EXE', Initiated: 'true', DestinationIp: '1.2.3.4'}}
+  - {name: msiexec a bucle local, expect: false, fields: {Image: 'C:\Windows\System32\msiexec.exe', Initiated: 'true', DestinationIp: '127.0.0.1'}}
+  - {name: msiexec renombrado con OriginalFileName, expect: true, fields: {Image: 'C:\Temp\inst.exe', OriginalFileName: 'msiexec.exe', Initiated: 'true', DestinationIp: '1.2.3.4'}}
+  - {name: otro programa, expect: false, fields: {Image: 'C:\Windows\System32\mshta.exe', Initiated: 'true', DestinationIp: '1.2.3.4'}}

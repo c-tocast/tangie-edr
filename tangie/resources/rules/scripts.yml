@@ -1,0 +1,125 @@
+rules:
+  - id: TG-PRC-003
+    title: PowerShell codificado, oculto o con descarga y ejecución
+    description: >-
+      PowerShell se lanzó con un comando codificado en Base64 (-EncodedCommand y
+      sus abreviaturas), con ventana oculta junto a opciones de evasión
+      (-NoProfile, -ExecutionPolicy Bypass) o con una descarga de contenido
+      seguida de IEX/Invoke-Expression. Son patrones frecuentes de malware.
+      Las variantes con guion Unicode y con barra (/enc) también se detectan.
+    category: scripts
+    severity: alta
+    mitre: {tactic: TA0002, technique: T1059.001}
+    recommendation: >-
+      Decodifica el comando (Base64 UTF-16LE) y revisa qué descarga o ejecuta.
+      Identifica el proceso padre. Si no lo reconoces, aísla el equipo y busca
+      persistencia (tareas, claves Run, servicios).
+    source: sysmon
+    providers: [Microsoft-Windows-Sysmon]
+    event_ids: [1]
+    selections:
+      ps_name:
+        Image|endswith: ['\powershell.exe', '\pwsh.exe', '\powershell_ise.exe']
+      ps_orig:
+        OriginalFileName: ['powershell.exe', 'pwsh.dll']
+      encoded:
+        CommandLine|re:
+          - '\s[-/](e|ec|en|enc|enco|encod|encode|encoded|encodedc|encodedco|encodedcom|encodedcomm|encodedcomma|encodedcomman|encodedcommand)\s+[a-z0-9+/=]{12,}'
+      hidden:
+        CommandLine|re:
+          - '\s[-/]w(i(n(d(o(w(s(t(y(l(e)?)?)?)?)?)?)?)?)?)?\s+(hidden|1)(\s|$)'
+      evasion:
+        CommandLine|windash|contains:
+          - '-nop'
+          - '-noprofile'
+          - '-noni'
+          - '-noninteractive'
+          - '-ep bypass'
+          - '-executionpolicy bypass'
+          - '-exec bypass'
+      download:
+        CommandLine|contains:
+          - 'downloadstring'
+          - 'downloadfile'
+          - 'net.webclient'
+          - 'invoke-webrequest'
+          - 'invoke-restmethod'
+          - 'start-bitstransfer'
+          - 'iwr '
+      exec_iex:
+        CommandLine|re: ['(^|[\s;|(&"''{}\\])iex($|[\s("'';|){}])']
+      exec_invoke:
+        CommandLine|contains: 'invoke-expression'
+    condition: (ps_name or ps_orig) and (encoded or (hidden and evasion) or (download and 1 of exec_*))
+    evidence_fields: [Image, CommandLine, ParentImage, User]
+
+  - id: TG-PWS-001
+    title: Bloque de script de PowerShell con marcadores de ataque
+    description: >-
+      El registro de bloques de script (evento 4104) contiene marcadores de
+      omisión de AMSI, herramientas de volcado de credenciales (Mimikatz),
+      carga reflexiva de ensamblados, operaciones XOR de ofuscación o la
+      combinación decodificar Base64 + IEX. Los scripts largos se parten en
+      varios eventos; el colector añade ScriptBlockJoined (el final del
+      fragmento anterior más el actual) para detectar marcadores partidos
+      entre dos fragmentos consecutivos. Limitación: un marcador repartido en
+      tres o más fragmentos muy cortos puede escapar.
+    category: scripts
+    severity: alta
+    mitre: {tactic: TA0002, technique: T1059.001}
+    recommendation: >-
+      Lee el bloque completo en el visor de eventos (mismo ScriptBlockId) y
+      determina qué proceso lo ejecutó. Si no es tuyo, aísla el equipo, cambia
+      credenciales y revisa persistencia.
+    source: powershell
+    providers: [Microsoft-Windows-PowerShell]
+    event_ids: [4104]
+    selections:
+      markers:
+        ScriptBlockText|contains:
+          - 'amsiutils'
+          - 'amsiinitfailed'
+          - 'amsicontext'
+          - 'amsiscanbuffer'
+          - 'cachedgrouppolicysettings'
+          - 'enablescriptblocklogging'
+          - 'psetwlogprovider'
+          - 'etwprovider'
+          - 'getdelegateforfunctionpointer'
+          - 'invoke-mimikatz'
+          - 'sekurlsa::'
+          - 'invoke-reflectivepeinjection'
+          - 'invoke-shellcode'
+          - 'reflection.assembly]::load'
+          - '-bxor'
+      b64:
+        ScriptBlockText|contains: 'frombase64string'
+      iex:
+        ScriptBlockText|re:
+          - '(^|[\s;|(&"''{}\\])iex($|[\s("'';|){}])'
+          - 'invoke-expression'
+      markers_joined:
+        ScriptBlockJoined|contains:
+          - 'amsiutils'
+          - 'amsiinitfailed'
+          - 'amsicontext'
+          - 'amsiscanbuffer'
+          - 'cachedgrouppolicysettings'
+          - 'enablescriptblocklogging'
+          - 'psetwlogprovider'
+          - 'etwprovider'
+          - 'getdelegateforfunctionpointer'
+          - 'invoke-mimikatz'
+          - 'sekurlsa::'
+          - 'invoke-reflectivepeinjection'
+          - 'invoke-shellcode'
+          - 'reflection.assembly]::load'
+          - '-bxor'
+      b64_joined:
+        ScriptBlockJoined|contains: 'frombase64string'
+      iex_joined:
+        ScriptBlockJoined|re:
+          - '(^|[\s;|(&"''{}\\])iex($|[\s("'';|){}])'
+          - 'invoke-expression'
+    condition: markers or markers_joined or (b64 and iex) or (b64_joined and iex_joined)
+    evidence_fields: [ScriptBlockId, ScriptBlockText, MessageNumber, MessageTotal, Path, WriterUnverified]

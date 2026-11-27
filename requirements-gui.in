@@ -1,0 +1,4 @@
+# Dependencias de la consola (GUI). Las versiones comunes se fijan con el servicio.
+-c requirements-service.txt
+PySide6-Essentials
+PySide6-Addons  # QtCharts para el panel de inicio

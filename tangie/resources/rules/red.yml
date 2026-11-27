@@ -1,0 +1,120 @@
+rules:
+  - id: TG-NET-001
+    title: Conexión saliente de un programa en una carpeta de usuario
+    description: >-
+      Un ejecutable que reside en Temp, Downloads, ProgramData, Public o en un
+      recurso de red (UNC) abrió una conexión de red saliente. El malware
+      descargado suele ejecutarse desde esas carpetas. No se incluye AppData en
+      general porque muchas aplicaciones legítimas se instalan allí; Microsoft
+      Defender (ruta exacta en ProgramData) está excluido.
+    category: red
+    severity: media
+    mitre: {tactic: TA0011, technique: T1071}
+    recommendation: >-
+      Comprueba qué es el programa (firma, origen) y el destino de la conexión.
+      Si no lo reconoces, bloquéalo en el firewall y analiza el archivo.
+    source: sysmon
+    providers: [Microsoft-Windows-Sysmon]
+    event_ids: [3]
+    selections:
+      userpath:
+        Image|re:
+          - '[\\/](appdata[\\/]local[\\/]temp|appdat~[0-9][\\/]local[\\/]temp|temp|downloads|downlo~[0-9]|programdata|users[\\/]public)[\\/]'
+          - '^\\\\[a-z0-9._$-]+\\'
+      defender:
+        Image|re:
+          - '^{systemdrive}\\programdata\\microsoft\\windows defender\\platform\\[0-9.\-]+\\(msmpeng|nissrv)\.exe$'
+      outbound:
+        Initiated: 'true'
+      loopback:
+        DestinationIp|startswith: ['127.', '::1']
+    condition: userpath and outbound and not loopback and not defender
+    evidence_fields: [Image, DestinationIp, DestinationPort, DestinationHostname, User]
+
+  - id: TG-NET-002
+    title: Binario del sistema abrió una conexión de red saliente
+    description: >-
+      Una herramienta de Windows que normalmente no usa la red (mshta,
+      regsvr32, certutil, rundll32, bitsadmin) se conectó a un destino remoto.
+      Se abusa de ellas para descargar y ejecutar cargas. Sysmon 3 no incluye
+      OriginalFileName; el colector lo completa cruzando ProcessGuid con el
+      evento 1 de Sysmon, así que un binario renombrado también se detecta.
+      Limitación: si el proceso se creó antes de arrancar Tangie (o se expulsó
+      de la memoria del cruce) no hay OriginalFileName.
+    category: red
+    severity: alta
+    mitre: {tactic: TA0005, technique: T1218}
+    recommendation: >-
+      Revisa la línea de comandos del proceso y el destino. Trátalo como
+      descarga maliciosa: aísla el equipo y revisa persistencia.
+    source: sysmon
+    providers: [Microsoft-Windows-Sysmon]
+    event_ids: [3]
+    selections:
+      lolbin:
+        Image|endswith:
+          - '\mshta.exe'
+          - '\regsvr32.exe'
+          - '\certutil.exe'
+          - '\rundll32.exe'
+          - '\bitsadmin.exe'
+      lolbin_orig:
+        OriginalFileName: ['mshta.exe', 'regsvr32.exe', 'certutil.exe', 'rundll32.exe', 'bitsadmin.exe']
+      outbound:
+        Initiated: 'true'
+      loopback:
+        DestinationIp|startswith: ['127.', '::1']
+    condition: (lolbin or lolbin_orig) and outbound and not loopback
+    evidence_fields: [Image, DestinationIp, DestinationPort, DestinationHostname, User]
+
+  - id: TG-NET-003
+    title: Conexión a un puerto típico de C2 o Tor
+    description: >-
+      Conexión saliente a un puerto asociado a herramientas de acceso remoto
+      (4444, 1337, 31337) o a la red Tor (9001, 9030). Puede haber usos legítimos,
+      pero es poco frecuente en un equipo doméstico.
+    category: red
+    severity: media
+    mitre: {tactic: TA0011, technique: T1571}
+    recommendation: >-
+      Identifica el proceso y el destino. Si no usas Tor ni herramientas de
+      administración remota, bloquea el proceso y revisa cómo llegó al equipo.
+    source: sysmon
+    providers: [Microsoft-Windows-Sysmon]
+    event_ids: [3]
+    selections:
+      port:
+        DestinationPort: ['4444', '9001', '9030', '1337', '31337']
+      outbound:
+        Initiated: 'true'
+      loopback:
+        DestinationIp|startswith: ['127.', '::1']
+    condition: port and outbound and not loopback
+    evidence_fields: [Image, DestinationIp, DestinationPort, DestinationHostname, User]
+
+  - id: TG-NET-004
+    title: msiexec abrió una conexión de red saliente
+    description: >-
+      Windows Installer (msiexec.exe) se conectó a un destino remoto. Puede ser
+      una instalación legítima desde una URL, pero también se usa para
+      descargar y ejecutar paquetes MSI maliciosos.
+    category: red
+    severity: media
+    mitre: {tactic: TA0005, technique: T1218}
+    recommendation: >-
+      Si no estabas instalando software desde Internet, revisa la línea de
+      comandos de msiexec y el destino, y busca el paquete descargado.
+    source: sysmon
+    providers: [Microsoft-Windows-Sysmon]
+    event_ids: [3]
+    selections:
+      msi:
+        Image|endswith: '\msiexec.exe'
+      msi_orig:
+        OriginalFileName: 'msiexec.exe'
+      outbound:
+        Initiated: 'true'
+      loopback:
+        DestinationIp|startswith: ['127.', '::1']
+    condition: (msi or msi_orig) and outbound and not loopback
+    evidence_fields: [Image, DestinationIp, DestinationPort, DestinationHostname, User]

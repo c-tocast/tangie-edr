@@ -1,0 +1,100 @@
+rules:
+  - id: TG-DEV-001
+    title: Dispositivo nuevo en la red local
+    description: >-
+      Apareció en la red un dispositivo que no estaba en el inventario.
+    category: dispositivos
+    severity: baja
+    mitre: {tactic: TA0007, technique: T1018}
+    recommendation: >-
+      Identifica el dispositivo por su IP, MAC y nombre. Si no lo reconoces,
+      cambia la contraseña de Wi-Fi y revisa el router.
+    source: arp
+    event_ids: [1]
+    selections:
+      device:
+        Ip|exists: true
+    condition: device
+    evidence_fields: [Ip, Mac, Hostname]
+
+  - id: TG-DEV-002
+    title: Cambió la MAC de un dispositivo conocido
+    description: >-
+      Una dirección IP del inventario pasó a responder con otra MAC, o una misma
+      MAC responde por muchas direcciones IP a la vez (Detail). Puede ser un
+      cambio de hardware o un ataque de suplantación ARP (ARP spoofing).
+    category: dispositivos
+    severity: alta
+    mitre: {tactic: TA0006, technique: T1557.002}
+    recommendation: >-
+      Comprueba si cambiaste el dispositivo. Si no, evita introducir
+      credenciales en la red, identifica la nueva MAC en el router y
+      desconéctala.
+    source: arp
+    event_ids: [2]
+    selections:
+      changed:
+        Ip|exists: true
+      gateway:
+        IsGateway: 'true'
+      random:
+        MacRandom: 'true'
+      previous_random:
+        PreviousMacRandom: 'true'
+      detail:
+        Detail|exists: true
+    condition: changed and not gateway and not (random and previous_random and not detail)
+    evidence_fields: [Ip, Mac, PreviousMac, Hostname, Detail, MacRandom, PreviousMacRandom]
+
+  - id: TG-DEV-004
+    title: Un dispositivo conocido rotó su MAC aleatoria
+    description: >-
+      Una dirección IP del inventario que ya usaba una MAC administrada
+      localmente (aleatoria) pasó a otra MAC aleatoria. Los móviles y portátiles
+      modernos rotan su MAC aleatoria, así que suele ser legítimo. Pasar de una
+      MAC real a una aleatoria, o cualquier cambio de la puerta de enlace, sigue
+      siendo Alta o Crítica.
+    category: dispositivos
+    severity: media
+    mitre: {tactic: TA0006, technique: T1557.002}
+    recommendation: >-
+      Si el dispositivo es un móvil o portátil con MAC aleatoria, no hace falta
+      hacer nada. Si la IP es de un equipo fijo (impresora, NAS, televisor),
+      revisa el router y desconecta la MAC que no reconozcas.
+    source: arp
+    event_ids: [2]
+    selections:
+      changed:
+        Ip|exists: true
+      gateway:
+        IsGateway: 'true'
+      random:
+        MacRandom: 'true'
+      previous_random:
+        PreviousMacRandom: 'true'
+      detail:
+        Detail|exists: true
+    condition: changed and random and previous_random and not detail and not gateway
+    evidence_fields: [Ip, Mac, PreviousMac, Hostname, MacRandom, PreviousMacRandom]
+
+  - id: TG-DEV-003
+    title: Cambió la MAC de la puerta de enlace
+    description: >-
+      La dirección MAC del router (puerta de enlace) cambió. Es el indicio más
+      claro de un ataque de intermediario por ARP: el tráfico de todo el
+      equipo pasaría por otro dispositivo.
+    category: dispositivos
+    severity: critica
+    mitre: {tactic: TA0006, technique: T1557.002}
+    recommendation: >-
+      No introduzcas credenciales ni uses banca hasta aclararlo. Verifica la
+      MAC real del router (etiqueta o panel), localiza el dispositivo con la
+      MAC nueva y desconéctalo.
+    source: arp
+    event_ids: [2]
+    selections:
+      gateway_changed:
+        Ip|exists: true
+        IsGateway: 'true'
+    condition: gateway_changed
+    evidence_fields: [Ip, Mac, PreviousMac, Hostname]

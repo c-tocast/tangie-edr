@@ -1,0 +1,242 @@
+rules:
+  - id: TG-PRC-006
+    title: Volcado de memoria de LSASS con herramientas conocidas
+    description: >-
+      Un comando intenta volcar la memoria del proceso LSASS (donde residen las
+      credenciales) usando comsvcs.dll MiniDump (también por ordinal #24 en sus
+      variantes #+24, #024 y #-4294967272) o ProcDump. Se exige que el
+      proceso sea rundll32 o procdump (por nombre u OriginalFileName), para que
+      un editor que abre un archivo con ese nombre no genere alertas.
+    category: identidad
+    severity: critica
+    mitre: {tactic: TA0006, technique: T1003.001}
+    recommendation: >-
+      Trátalo como una intrusión: aísla el equipo de la red, cambia las
+      contraseñas de las cuentas que iniciaron sesión y revisa qué proceso
+      lo lanzó. Conserva el archivo de volcado para análisis.
+    source: sysmon
+    providers: [Microsoft-Windows-Sysmon]
+    event_ids: [1]
+    selections:
+      rundll_img:
+        Image|endswith: '\rundll32.exe'
+      rundll_orig:
+        OriginalFileName: 'RUNDLL32.EXE'
+      comsvcs:
+        CommandLine|contains: 'comsvcs'
+      comsvcs_fn:
+        CommandLine|re: ['minidump', '[,\s]#(\+|0*)24(\s|$)', '#-4294967272']
+      procdump_img:
+        Image|endswith: ['\procdump.exe', '\procdump64.exe', '\procdump64a.exe']
+      procdump_orig:
+        OriginalFileName: ['procdump', 'procdump.exe']
+      procdump_lsass:
+        CommandLine|contains: 'lsass'
+        CommandLine|re: ['[-/]m[amp]\b']
+    condition: (rundll_img or rundll_orig) and comsvcs and comsvcs_fn or (procdump_img or procdump_orig) and procdump_lsass
+    evidence_fields: [Image, CommandLine, ParentImage, User]
+
+  - id: TG-INJ-002
+    title: Acceso a LSASS con permisos de volcado de memoria
+    description: >-
+      Un proceso abrió LSASS con derechos que incluyen lectura de memoria
+      (PROCESS_VM_READ, 0x10) o duplicado de handles (PROCESS_DUP_HANDLE, 0x40),
+      como hacen los volcadores de credenciales (0x1010, 0x1410, 0x1438, 0x143a,
+      0x1fffff...). Solo se excluye Microsoft Defender (ruta completa exacta en
+      la unidad del sistema); puede haber falsos positivos con otro software de
+      seguridad.
+    category: identidad
+    severity: critica
+    mitre: {tactic: TA0006, technique: T1003.001}
+    recommendation: >-
+      Identifica SourceImage. Si no es una herramienta de seguridad que
+      instalaste, aísla el equipo, cambia las contraseñas y analiza el proceso.
+    source: sysmon
+    providers: [Microsoft-Windows-Sysmon]
+    event_ids: [10]
+    selections:
+      target:
+        TargetImage|endswith: '\lsass.exe'
+      access:
+        GrantedAccess|re: ['^0x[0-9a-f]*[1345679bcdef][0-9a-f]$']
+      defender:
+        SourceImage|re:
+          - '^{systemdrive}\\programdata\\microsoft\\windows defender\\platform\\[0-9.\-]+\\msmpeng\.exe$'
+          - '^{systemdrive}\\program files\\windows defender\\msmpeng\.exe$'
+    condition: target and access and not defender
+    evidence_fields: [SourceImage, TargetImage, GrantedAccess, CallTrace, SourceUser]
+
+  - id: TG-IDN-001
+    title: Posible fuerza bruta de inicio de sesión
+    description: >-
+      Cinco o más inicios de sesión fallidos en 60 segundos para la misma
+      combinación de dirección de origen y usuario. No detecta la
+      "pulverización de contraseñas" (ver TG-IDN-007) ni los ataques lentos
+      (ver TG-IDN-006).
+    category: identidad
+    severity: alta
+    mitre: {tactic: TA0006, technique: T1110}
+    recommendation: >-
+      Comprueba la dirección de origen (IpAddress). Si es externa, bloquéala en
+      el firewall y desactiva RDP/SMB expuestos. Usa contraseñas largas y
+      activa el bloqueo de cuenta.
+    source: security
+    providers: [Microsoft-Windows-Security-Auditing]
+    event_ids: [4625]
+    selections:
+      failed:
+        TargetUserName|exists: true
+    condition: failed
+    correlation:
+      type: count
+      group_by: [IpAddress, TargetUserName]
+      threshold: 5
+      window_seconds: 60
+    evidence_fields: [IpAddress, TargetUserName, LogonType, Status, SubStatus, WorkstationName]
+
+  - id: TG-IDN-002
+    title: Inicio de sesión correcto tras una fuerza bruta
+    description: >-
+      Se inició sesión correctamente con el mismo usuario y desde la misma
+      dirección que acababan de provocar la alerta de fuerza bruta (en los
+      últimos 10 minutos). Es muy probable que la contraseña fuera adivinada.
+    category: identidad
+    severity: critica
+    mitre: {tactic: TA0006, technique: T1110}
+    recommendation: >-
+      Cambia ya la contraseña de la cuenta, cierra sus sesiones, bloquea la
+      dirección de origen y revisa lo que hizo la sesión (procesos, tareas,
+      cuentas nuevas).
+    source: security
+    providers: [Microsoft-Windows-Security-Auditing]
+    event_ids: [4624]
+    selections:
+      success:
+        TargetUserName|exists: true
+    condition: success
+    correlation:
+      type: after
+      rule: TG-IDN-001
+      group_by: [IpAddress, TargetUserName]
+      window_seconds: 600
+    evidence_fields: [IpAddress, TargetUserName, LogonType, WorkstationName, ProcessName]
+
+  - id: TG-IDN-003
+    title: Cuenta de usuario local creada
+    description: >-
+      Se creó una cuenta de usuario local (evento 4720). Los atacantes crean
+      cuentas para conservar el acceso.
+    category: identidad
+    severity: media
+    mitre: {tactic: TA0003, technique: T1136.001}
+    recommendation: >-
+      Confirma que la creaste tú. Si no, desactiva la cuenta (net user
+      NOMBRE /active:no), revisa sus grupos y quién la creó (SubjectUserName).
+    source: security
+    providers: [Microsoft-Windows-Security-Auditing]
+    event_ids: [4720]
+    selections:
+      created:
+        TargetUserName|exists: true
+    condition: created
+    evidence_fields: [TargetUserName, TargetDomainName, SubjectUserName, SubjectDomainName, SamAccountName]
+
+  - id: TG-IDN-004
+    title: Miembro añadido al grupo Administradores
+    description: >-
+      Se añadió una cuenta al grupo local Administradores (SID S-1-5-32-544).
+    category: identidad
+    severity: alta
+    mitre: {tactic: TA0004, technique: T1098}
+    recommendation: >-
+      Verifica la cuenta añadida (MemberName/MemberSid) y quién lo hizo. Si no
+      fue una acción tuya, quítala del grupo y revisa cómo se obtuvo el acceso.
+    source: security
+    providers: [Microsoft-Windows-Security-Auditing]
+    event_ids: [4732]
+    selections:
+      admins:
+        TargetSid: 'S-1-5-32-544'
+    condition: admins
+    evidence_fields: [MemberName, MemberSid, TargetUserName, TargetSid, SubjectUserName]
+
+  - id: TG-IDN-005
+    title: Inicio de sesión RDP desde una dirección no privada
+    description: >-
+      Se inició sesión mediante Escritorio remoto (tipo 10) desde una
+      dirección que no es local, privada, CGNAT (100.64.0.0/10, p. ej.
+      Tailscale), de enlace local ni de bucle (loopback). Indica RDP expuesto a
+      Internet o acceso remoto externo.
+    category: identidad
+    severity: media
+    mitre: {tactic: TA0008, technique: T1021.001}
+    recommendation: >-
+      Si no te conectaste tú, bloquea la dirección, desactiva RDP o limítalo
+      por VPN y cambia las contraseñas de la cuenta usada.
+    source: security
+    providers: [Microsoft-Windows-Security-Auditing]
+    event_ids: [4624]
+    selections:
+      rdp:
+        LogonType: '10'
+      private:
+        IpAddress|re:
+          - '^(::ffff:)?(10|127)(\.[0-9]{1,3}){3}$'
+          - '^(::ffff:)?192\.168(\.[0-9]{1,3}){2}$'
+          - '^(::ffff:)?172\.(1[6-9]|2[0-9]|3[01])(\.[0-9]{1,3}){2}$'
+          - '^(::ffff:)?169\.254(\.[0-9]{1,3}){2}$'
+          - '^(::ffff:)?100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])(\.[0-9]{1,3}){2}$'
+          - '^(::1|-|fe80:.*|f[cd][0-9a-f]{2}:.*)$'
+    condition: rdp and not private
+    evidence_fields: [IpAddress, TargetUserName, TargetDomainName, LogonType, WorkstationName]
+
+  - id: TG-IDN-006
+    title: Fuerza bruta lenta contra una cuenta
+    description: >-
+      Veinte o más inicios de sesión fallidos en una hora para el mismo usuario,
+      sin importar el origen. Detecta ataques lentos que evitan el umbral de
+      TG-IDN-001.
+    category: identidad
+    severity: alta
+    mitre: {tactic: TA0006, technique: T1110}
+    recommendation: >-
+      Revisa los orígenes (IpAddress) de los intentos fallidos de esa cuenta,
+      cambia su contraseña y activa el bloqueo de cuenta.
+    source: security
+    providers: [Microsoft-Windows-Security-Auditing]
+    event_ids: [4625]
+    selections:
+      failed:
+        TargetUserName|exists: true
+    condition: failed
+    correlation:
+      type: count
+      group_by: [TargetUserName]
+      threshold: 20
+      window_seconds: 3600
+    evidence_fields: [IpAddress, TargetUserName, LogonType, Status, SubStatus, WorkstationName]
+
+  - id: TG-IDN-007
+    title: Pulverización de contraseñas desde una dirección
+    description: >-
+      Veinte o más inicios de sesión fallidos en 10 minutos desde la misma
+      dirección de origen, aunque cambien los usuarios probados.
+    category: identidad
+    severity: alta
+    mitre: {tactic: TA0006, technique: T1110}
+    recommendation: >-
+      Bloquea la dirección de origen (IpAddress), revisa qué cuentas probó y
+      comprueba que ninguna tuvo un inicio de sesión correcto.
+    source: security
+    providers: [Microsoft-Windows-Security-Auditing]
+    event_ids: [4625]
+    selections:
+      failed:
+        TargetUserName|exists: true
+    condition: failed
+    correlation:
+      type: count
+      group_by: [IpAddress]
+      threshold: 20
+      window_seconds: 600
+    evidence_fields: [IpAddress, TargetUserName, LogonType, Status, SubStatus, WorkstationName]
